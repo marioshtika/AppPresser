@@ -124,6 +124,9 @@ class AppPresser_Security {
 		if ( ! $viewer ) {
 			return false;
 		}
+		if ( ! $verified ) {
+			return false;
+		}
 		if ( $verified && user_can( $viewer, 'bp_moderate' ) ) {
 			return true;
 		}
