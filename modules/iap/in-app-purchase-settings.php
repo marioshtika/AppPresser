@@ -301,6 +301,11 @@ class AppPresser_IAP_Settings
 		if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You cannot manage purchase settings.', 'apppresser' ), '', array( 'response' => 403 ) ); }
 		check_admin_referer( 'apppresser_iap_settings' );
 		$this->save_iap_data();
+		if ( ! empty( $_POST['iap_webhook_password_clear'] ) ) {
+			apppresser_update_settings( array( 'iap_webhook_password' => '' ) );
+		} elseif ( isset( $_POST['iap_webhook_password'] ) && is_string( $_POST['iap_webhook_password'] ) && '' !== trim( wp_unslash( $_POST['iap_webhook_password'] ) ) ) {
+			apppresser_update_settings( array( 'iap_webhook_password' => trim( wp_unslash( $_POST['iap_webhook_password'] ) ) ) );
+		}
 		add_settings_error( 'apppresser_iap_settings', 'apppresser_iap_saved', __( 'Purchase mappings saved.', 'apppresser' ), 'updated' );
 	}
 

@@ -13,6 +13,19 @@ $integrations = array(
 <tr class="apppresser-iap-settings-row"><td colspan="2" class="apppresser-iap-settings-cell">
 	<div class="apppresser-iap-settings">
 		<p class="description apppresser-iap-intro"><?php esc_html_e( 'Connect your Apple or Google in-app purchase IDs to memberships, plans or courses. Enable an integration, then add a mapping for each purchase.', 'apppresser' ); ?></p>
+		<section class="apppresser-iap-integration apppresser-iap-webhook">
+			<header class="apppresser-iap-header"><h3><?php esc_html_e( 'Receipt validator webhook', 'apppresser' ); ?></h3></header>
+			<p class="description"><?php esc_html_e( 'Webhook URL:', 'apppresser' ); ?> <code><?php echo esc_html( rest_url( 'appp/v2/in-app-purchase-validate' ) ); ?></code></p>
+			<?php $appp_iap_pw_set = '' !== AppPresser_IAP2::webhook_password(); ?>
+			<p>
+				<label for="iap_webhook_password"><?php esc_html_e( 'Webhook password', 'apppresser' ); ?></label><br>
+				<input type="password" class="regular-text" id="iap_webhook_password" name="iap_webhook_password" value="" autocomplete="new-password" placeholder="<?php echo $appp_iap_pw_set ? esc_attr__( 'Saved. Leave blank to keep it.', 'apppresser' ) : ''; ?>" <?php disabled( defined( 'APPP_IAP_WEBHOOK_PASSWORD' ) ); ?>>
+			</p>
+			<p class="description"><?php esc_html_e( 'Use the same password as the webhook password in your iaptic (Fovea) settings. Once saved, purchase notifications without it are rejected. Leave empty to keep the old behaviour (not recommended).', 'apppresser' ); ?></p>
+			<?php if ( $appp_iap_pw_set && ! defined( 'APPP_IAP_WEBHOOK_PASSWORD' ) ) : ?>
+				<p><label><input type="checkbox" name="iap_webhook_password_clear" value="1"> <?php esc_html_e( 'Remove the saved password', 'apppresser' ); ?></label></p>
+			<?php endif; ?>
+		</section>
 		<?php if ( ! self::$plugins ) : ?>
 			<div class="notice notice-info inline"><p><?php esc_html_e( 'No supported integrations are active. Activate MemberPress, Paid Memberships Pro, ARMember, LearnDash, Restrict Content Pro or WooCommerce Memberships to add purchase mappings.', 'apppresser' ); ?></p></div>
 		<?php endif; ?>
