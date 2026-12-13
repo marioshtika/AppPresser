@@ -158,6 +158,10 @@ class CameraEndpoint extends WP_REST_Controller {
         if (is_array($uploadedFile) && isset($uploadedFile['error'])) {
             return new WP_Error('rest_upload_image_failed', $uploadedFile['error'], array('status' => 500));
         }
+        if (is_array($uploadedFile) && isset($uploadedFile['type']) && !preg_match('#^(image|video)/#', (string) $uploadedFile['type'])) {
+            wp_delete_file($uploadedFile['file']);
+            return new WP_Error('rest_upload_image_type', __('Only photos and videos can be uploaded here.', 'appcamera'), array('status' => 415));
+        }
         if ($uploadedFile) {
             $photoUploadModeration = appp_get_setting('photo_upload_moderation');
 
