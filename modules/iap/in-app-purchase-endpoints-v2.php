@@ -351,7 +351,7 @@ class AppPresser_IAP2 extends AppPresser_IAP {
             return new WP_Error('appp_iap_webhook_unauthorized', __('Invalid webhook password.', 'apppresser'), array('status' => 401));
         }
 
-        return true;
+        return new WP_Error('appp_iap_webhook_unauthorized', __('Webhook password is not configured.', 'apppresser'), array('status' => 401));
     }
 
     // add or remove a purchase from user meta
