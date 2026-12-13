@@ -7,6 +7,8 @@
  */
 class AppPresser_WPAPI_Mods {
 
+	private static $email_claim_tokens = array();
+
 	/**
 	 * Party Started
 	 *
@@ -503,7 +505,14 @@ class AppPresser_WPAPI_Mods {
 
 		update_user_meta( $user_id, 'app_unverified', true );
 
-		$mail_sent = $this->send_verification_code( $request );
+		$mail_sent = $this->send_verification_code( $request, true );
+
+		if ( is_wp_error( $mail_sent ) ) {
+			return $mail_sent;
+		}
+		if ( $mail_sent instanceof WP_REST_Response ) {
+			return $mail_sent;
+		}
 
 		if ( ! $mail_sent ) {
 			return new WP_Error(
@@ -530,7 +539,7 @@ class AppPresser_WPAPI_Mods {
 	 * @param WP_REST_Request $request Request.
 	 * @since 3.6.0
 	 */
-	public function send_verification_code( $request ) {
+	public function send_verification_code( $request, $from_register = false ) {
 		$email    = sanitize_text_field( $request['email'] );
 		$username = sanitize_text_field( $request['username'] );
 
@@ -565,6 +574,18 @@ class AppPresser_WPAPI_Mods {
 			);
 		}
 
+		if ( ! $from_register && ! self::is_app_unverified( $user->ID ) ) {
+			return true;
+		}
+
+		$blocked = self::email_throttle( 'verify-resend', $user->user_email, $user->ID );
+		if ( $blocked && ! $from_register ) {
+			return $blocked;
+		}
+		if ( ! self::record_email_sent( 'verify-resend', $user->user_email, $user->ID ) ) {
+			return self::too_many_requests_response();
+		}
+
 		// Generate verification code.
 		$verification_code = wp_generate_password( 20, false );
 		update_user_meta( $user->ID, 'app_verification_code', self::hash_code( $verification_code ) );
@@ -577,6 +598,10 @@ class AppPresser_WPAPI_Mods {
 		$content = apply_filters( 'appp_verification_email', $content, $verification_code );
 
 		$mail_sent = wp_mail( $email, $subject, $content );
+
+		if ( ! $mail_sent ) {
+			self::release_email_sent( 'verify-resend', $user->user_email, $user->ID );
+		}
 
 		return $mail_sent;
 	}
@@ -732,12 +757,15 @@ class AppPresser_WPAPI_Mods {
 		);
 
 		// Sanitize and validate fields.
-		$code     = isset( $request['code'] ) ? sanitize_text_field( $request['code'] ) : '';
-		$password = isset( $request['password'] ) ? wp_slash( sanitize_text_field( $request['password'] ) ) : '';
+		$code     = isset( $request['code'] ) ? $request['code'] : null;
+		$password = isset( $request['password'] ) ? $request['password'] : null;
 		$email    = isset( $request['email'] ) ? sanitize_email( $request['email'] ) : '';
 
-		if ( ! empty( $code ) && ! empty( $password ) ) {
-			$return = $this->validate_reset_password( $code, $password );
+		if ( self::is_password_reset_completion( $code, $password ) ) {
+			$return = $this->validate_reset_password(
+				self::sanitized_request_text( $code ),
+				wp_slash( self::sanitized_request_text( $password ) )
+			);
 		} elseif ( ! empty( $email ) && is_email( $email ) ) {
 			$return = $this->get_pw_reset_code( $email );
 		}
@@ -798,6 +826,14 @@ class AppPresser_WPAPI_Mods {
 	public function get_pw_reset_code( $email ) {
 		$user = get_user_by( 'email', $email );
 		if ( $user ) {
+			$blocked = self::email_throttle( 'reset-password', $user->user_email, $user->ID );
+			if ( $blocked ) {
+				return $blocked;
+			}
+			if ( ! self::record_email_sent( 'reset-password', $user->user_email, $user->ID ) ) {
+				return self::too_many_requests_response();
+			}
+
 			// Create a unique code to use one time.
 			$hash = wp_generate_password( 20, false );
 			update_user_meta( $user->ID, 'app_hash', self::hash_code( $hash ) );
@@ -809,7 +845,10 @@ class AppPresser_WPAPI_Mods {
 			$message = __( 'Enter the code into the app to reset your password. Code: ', 'apppresser' ) . $hash;
 			$message = apply_filters( 'appp_pw_reset_email', $message, $hash );
 
-			wp_mail( $user->user_email, $subject, $message );
+			$mail_sent = wp_mail( $user->user_email, $subject, $message );
+			if ( ! $mail_sent ) {
+				self::release_email_sent( 'reset-password', $user->user_email, $user->ID );
+			}
 
 			$return = array(
 				'success'  => true,
@@ -817,9 +856,17 @@ class AppPresser_WPAPI_Mods {
 				'message'  => __( 'Please check your email for your verification code.', 'apppresser' ),
 			);
 		} else {
+			$blocked = self::email_throttle( 'reset-password', $email, 0 );
+			if ( $blocked ) {
+				return $blocked;
+			}
+			if ( ! self::record_email_sent( 'reset-password', $email, 0 ) ) {
+				return self::too_many_requests_response();
+			}
 			$return = array(
-				'success' => false,
-				'message' => __( 'The email you have entered is not valid.', 'apppresser' ),
+				'success'  => true,
+				'got_code' => true,
+				'message'  => __( 'Please check your email for your verification code.', 'apppresser' ),
 			);
 		}
 
@@ -1151,6 +1198,229 @@ class AppPresser_WPAPI_Mods {
 		} else {
 			return true;
 		}
+	}
+
+	private static function normalize_email( $email ) {
+		return strtolower( trim( (string) $email ) );
+	}
+
+	private static function is_app_unverified( $user_id ) {
+		$user_id = (int) $user_id;
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+		return (bool) get_user_meta( $user_id, 'app_unverified', true );
+	}
+
+	private static function email_throttle( $action, $email, $user_id = 0 ) {
+		$email   = self::normalize_email( $email );
+		$user_id = (int) $user_id;
+		$action  = (string) $action;
+
+		$cooldown = (int) apply_filters( 'appp_email_cooldown_seconds', 60, $action, $email, $user_id );
+		$hourly   = (int) apply_filters( 'appp_email_hourly_limit', 5, $action, $email, $user_id );
+
+		if ( $cooldown > 0 && get_transient( self::email_throttle_key( 'cd', $action, $email, $user_id ) ) ) {
+			return self::too_many_requests_response();
+		}
+
+		if ( $hourly > 0 ) {
+			$data = get_transient( self::email_throttle_key( 'hr', $action, $email, $user_id ) );
+			if ( is_array( $data ) && isset( $data['count'] ) && (int) $data['count'] >= $hourly ) {
+				return self::too_many_requests_response();
+			}
+		}
+
+		return false;
+	}
+
+	private static function sanitized_request_text( $value ) {
+		if ( is_array( $value ) || is_object( $value ) || null === $value ) {
+			return '';
+		}
+		return (string) sanitize_text_field( $value );
+	}
+
+	public static function is_password_reset_completion( $code, $password ) {
+		$code     = self::sanitized_request_text( $code );
+		$password = self::sanitized_request_text( $password );
+		return ! empty( $code ) && ! empty( $password );
+	}
+
+	private static function record_email_sent( $action, $email, $user_id = 0 ) {
+		$email   = self::normalize_email( $email );
+		$user_id = (int) $user_id;
+		$action  = (string) $action;
+
+		$cooldown = (int) apply_filters( 'appp_email_cooldown_seconds', 60, $action, $email, $user_id );
+		$hourly   = (int) apply_filters( 'appp_email_hourly_limit', 5, $action, $email, $user_id );
+		if ( $cooldown <= 0 && $hourly <= 0 ) {
+			return true;
+		}
+
+		if ( ! self::acquire_email_lock( $action, $email, $user_id ) ) {
+			return false;
+		}
+
+		$reserved = false;
+		if ( ! self::email_throttle( $action, $email, $user_id ) ) {
+			self::write_email_counters( $action, $email, $user_id, $cooldown, $hourly );
+			$reserved = true;
+		}
+		self::release_email_lock( $action, $email, $user_id );
+
+		return $reserved;
+	}
+
+	private static function release_email_sent( $action, $email, $user_id = 0 ) {
+		$email   = self::normalize_email( $email );
+		$user_id = (int) $user_id;
+		$action  = (string) $action;
+
+		$id = self::email_claim_id( $action, $email, $user_id );
+		if ( empty( self::$email_claim_tokens[ $id ] ) ) {
+			return;
+		}
+
+		if ( ! self::acquire_email_lock( $action, $email, $user_id ) ) {
+			return;
+		}
+		self::rollback_email_counters( $action, $email, $user_id );
+		self::release_email_lock( $action, $email, $user_id );
+	}
+
+	private static function too_many_requests_response() {
+		return new WP_REST_Response(
+			array(
+				'success' => false,
+				'data'    => array(
+					'message' => __( 'Too Many Requests.', 'apppresser' ),
+				),
+			),
+			429
+		);
+	}
+
+	private static function email_throttle_key( $kind, $action, $email, $user_id ) {
+		return 'appp_em_' . $kind . '_' . md5( $action . '|' . $email . '|' . (int) $user_id );
+	}
+
+	private static function email_claim_id( $action, $email, $user_id ) {
+		return $action . '|' . $email . '|' . (int) $user_id;
+	}
+
+	private static function write_email_counters( $action, $email, $user_id, $cooldown, $hourly ) {
+		$token = function_exists( 'wp_generate_password' ) ? wp_generate_password( 20, false ) : bin2hex( random_bytes( 10 ) );
+		self::$email_claim_tokens[ self::email_claim_id( $action, $email, $user_id ) ] = $token;
+
+		if ( $cooldown > 0 ) {
+			set_transient( self::email_throttle_key( 'cd', $action, $email, $user_id ), $token, $cooldown );
+		}
+
+		if ( $hourly > 0 ) {
+			$key  = self::email_throttle_key( 'hr', $action, $email, $user_id );
+			$data = get_transient( $key );
+			$now  = time();
+			if ( ! is_array( $data ) || empty( $data['start'] ) ) {
+				$data = array(
+					'start' => $now,
+					'count' => 0,
+				);
+			}
+			$data['count'] = (int) $data['count'] + 1;
+			$ttl           = HOUR_IN_SECONDS - ( $now - (int) $data['start'] );
+			if ( $ttl < 1 ) {
+				$data = array(
+					'start' => $now,
+					'count' => 1,
+				);
+				$ttl = HOUR_IN_SECONDS;
+			}
+			set_transient( $key, $data, $ttl );
+		}
+	}
+
+	private static function rollback_email_counters( $action, $email, $user_id ) {
+		$id    = self::email_claim_id( $action, $email, $user_id );
+		$token = isset( self::$email_claim_tokens[ $id ] ) ? self::$email_claim_tokens[ $id ] : '';
+		unset( self::$email_claim_tokens[ $id ] );
+		if ( '' === $token ) {
+			return;
+		}
+
+		$cooldown = (int) apply_filters( 'appp_email_cooldown_seconds', 60, $action, $email, $user_id );
+		$hourly   = (int) apply_filters( 'appp_email_hourly_limit', 5, $action, $email, $user_id );
+
+		if ( $cooldown > 0 ) {
+			$cd_key  = self::email_throttle_key( 'cd', $action, $email, $user_id );
+			$current = get_transient( $cd_key );
+			if ( is_string( $current ) && hash_equals( $token, $current ) ) {
+				delete_transient( $cd_key );
+			}
+		}
+
+		if ( $hourly > 0 ) {
+			$key  = self::email_throttle_key( 'hr', $action, $email, $user_id );
+			$data = get_transient( $key );
+			if ( is_array( $data ) && isset( $data['count'] ) ) {
+				$data['count'] = (int) $data['count'] - 1;
+				if ( $data['count'] < 1 ) {
+					delete_transient( $key );
+				} else {
+					$ttl = HOUR_IN_SECONDS - ( time() - (int) $data['start'] );
+					if ( $ttl < 1 ) {
+						delete_transient( $key );
+					} else {
+						set_transient( $key, $data, $ttl );
+					}
+				}
+			}
+		}
+	}
+
+	private static function acquire_email_lock( $action, $email, $user_id ) {
+		$key = self::email_throttle_key( 'lk', $action, $email, $user_id );
+		for ( $attempt = 0; $attempt < 5; $attempt++ ) {
+			if ( self::claim_lock( $key, 15 ) ) {
+				return true;
+			}
+			if ( $attempt < 4 ) {
+				usleep( 20000 );
+			}
+		}
+		return false;
+	}
+
+	private static function release_email_lock( $action, $email, $user_id ) {
+		delete_transient( self::email_throttle_key( 'lk', $action, $email, $user_id ) );
+	}
+
+	private static function claim_lock( $key, $ttl ) {
+		$ttl     = max( 1, (int) $ttl );
+		$expires = time() + $ttl;
+
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() && function_exists( 'wp_cache_add' ) ) {
+			return (bool) wp_cache_add( $key, $expires, 'transient', $ttl );
+		}
+
+		$option = '_transient_' . $key;
+		if ( add_option( $option, $expires, '', 'no' ) ) {
+			add_option( '_transient_timeout_' . $key, $expires, '', 'no' );
+			return true;
+		}
+
+		$current = get_option( $option );
+		if ( false === $current || (int) $current >= time() ) {
+			return false;
+		}
+
+		delete_option( $option );
+		delete_option( '_transient_timeout_' . $key );
+		if ( ! add_option( $option, $expires, '', 'no' ) ) {
+			return false;
+		}
+		add_option( '_transient_timeout_' . $key, $expires, '', 'no' );
+		return true;
 	}
 
 	private static function hash_code( $code ) {
