@@ -68,6 +68,8 @@ class AppPresser_IAP {
 
 		require_once( self::$dir_path . 'in-app-purchase-endpoints-v2.php' );
 		require_once( self::$dir_path . 'in-app-purchase-settings.php' );
+
+		add_action( 'admin_notices', array( 'AppPresser_IAP2', 'admin_notice' ) );
 	}
 
 	// register for plugin updates

@@ -192,7 +192,9 @@ class AppPresser_IAP2 extends AppPresser_IAP {
 			$user_id = wp_insert_user( $userdata );
 
 			// add this here in case login fails, meta still gets added
-			update_user_meta( $user_id, 'in_app_purchase', true );
+			if ( ! is_wp_error( $user_id ) ) {
+				update_user_meta( $user_id, 'in_app_purchase', true );
+			}
 
 			if ( is_wp_error( $user_id ) ) {
 				return new WP_Error( 'rest_invalid_registration',
@@ -254,6 +256,16 @@ class AppPresser_IAP2 extends AppPresser_IAP {
     // It gets purchases along with email, and we can fire off new purchase or cancellation actions
     public function iap_validate_subscription_v2($request)
     {
+        $verified = self::webhook_password_ok($request);
+        if (is_wp_error($verified)) {
+            self::do_error_log('IAP webhook rejected', $verified->get_error_message());
+            return $verified;
+        }
+
+        if (isset($request['type']) && 'test' === $request['type']) {
+            return true;
+        }
+
         // applicationUsername will either be just an email, or an email with custom data we need to parse. For example, scott@apppresser.com\12345
         if (isset($request['applicationUsername']) && false !== strpos($request['applicationUsername'], "|")) {
             $user_email = explode("|", $request['applicationUsername'])[0];
@@ -266,7 +278,10 @@ class AppPresser_IAP2 extends AppPresser_IAP {
 
         if (is_array($purchases) && !empty($purchases)) {
             foreach ($purchases as $purchase) {
-                if ($purchase['isExpired']) {
+                if (!is_array($purchase) || !isset($purchase['productId'])) {
+                    continue;
+                }
+                if (!empty($purchase['isExpired'])) {
                     if ($this->owns_product($user_email, $purchase['productId'])) {
                         // we get here for products that exist but are not owned, so only fire this if we need to
                         self::do_error_log('User owns product, firing cancellation', $user_email . ' ' . $purchase['productId']);
@@ -288,10 +303,62 @@ class AppPresser_IAP2 extends AppPresser_IAP {
         return true;
     }
 
+    public static function webhook_password()
+    {
+        $pw = function_exists( 'appp_get_setting' ) ? appp_get_setting( 'iap_webhook_password' ) : '';
+        if ( defined( 'APPP_IAP_WEBHOOK_PASSWORD' ) ) {
+            $pw = APPP_IAP_WEBHOOK_PASSWORD;
+        }
+        return is_string( $pw ) ? $pw : '';
+    }
+
+    public static function webhook_password_missing()
+    {
+        $iap_on = false;
+        foreach ( array( 'ARMEMBER', 'MEMBERPRESS', 'LEARNDASH', 'PMP', 'RCP', 'WOOMP' ) as $k ) {
+            if ( function_exists( 'apppresser_iap_get_option' ) && 'Yes' === apppresser_iap_get_option( 'IAP_' . $k . '_ACTIVE' ) ) {
+                $iap_on = true;
+                break;
+            }
+        }
+        return $iap_on && '' === self::webhook_password();
+    }
+
+    public static function admin_notice()
+    {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            return;
+        }
+        $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+        if ( ! $screen || false === strpos( (string) $screen->id, 'apppresser' ) ) {
+            return;
+        }
+        if ( ! self::webhook_password_missing() ) {
+            return;
+        }
+        echo '<div class="notice notice-warning"><p><strong>AppPresser security:</strong> ' . esc_html__( 'In-app purchases: set a webhook password (Settings > In App Purchases) and the same password in your receipt validator (iaptic/Fovea). Until you do, purchase notifications are not verified.', 'apppresser' ) . '</p></div>';
+    }
+
+    public static function webhook_password_ok($request)
+    {
+        $expected = self::webhook_password();
+        $given    = isset($request['password']) && is_string($request['password']) ? $request['password'] : '';
+
+        if ('' !== $expected) {
+            if ('' !== $given && hash_equals($expected, $given)) {
+                return true;
+            }
+            return new WP_Error('appp_iap_webhook_unauthorized', __('Invalid webhook password.', 'apppresser'), array('status' => 401));
+        }
+
+        return true;
+    }
+
     // add or remove a purchase from user meta
     public function add_remove_meta($email, $product_id, $remove = false)
     {
-        $user_id = get_user_by('email', $email)->ID;
+        $user    = $email ? get_user_by('email', $email) : false;
+        $user_id = $user ? $user->ID : 0;
         if ($user_id) {
             $meta = get_user_meta($user_id, 'in_app_purchase_ids', 1);
             if (empty($meta) && !$remove) {
@@ -319,7 +386,8 @@ class AppPresser_IAP2 extends AppPresser_IAP {
     // returns boolean
     public function owns_product($email, $product_id)
     {
-        $user_id = get_user_by('email', $email)->ID;
+        $user    = $email ? get_user_by('email', $email) : false;
+        $user_id = $user ? $user->ID : 0;
         if ($user_id) {
             $meta = get_user_meta($user_id, 'in_app_purchase_ids', 1);
             if (!empty($meta) && in_array($product_id, $meta)) {
