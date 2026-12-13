@@ -38,6 +38,14 @@ class AppPresser_IAP2 extends AppPresser_IAP {
 
 	}
 
+	public static function registration_check( $request ) {
+		$email = isset( $request['email'] ) && is_string( $request['email'] ) ? urldecode( $request['email'] ) : '';
+		if ( ! $email || email_exists( $email ) || get_option( 'users_can_register' ) ) {
+			return true;
+		}
+		return new WP_Error( 'rest_registration_disabled', __( 'Registration is disabled on this site.', 'apppresser' ), array( 'status' => 403 ) );
+	}
+
 	public static function do_error_log( $err, $msg ) {
 		if( class_exists('AppPresser_Logger') ) {
 			AppPresser_Logger::log( $err, $msg );
@@ -79,6 +87,11 @@ class AppPresser_IAP2 extends AppPresser_IAP {
 	 * @since 2.0.3
 	 */
 	public function iap_create_user( $request ) {
+
+		$blocked = self::registration_check( $request );
+		if ( is_wp_error( $blocked ) ) {
+			return $blocked;
+		}
 
 		if( empty( $request['email'] ) ) {
 
@@ -147,6 +160,11 @@ class AppPresser_IAP2 extends AppPresser_IAP {
 	 * @since 2.0
 	 */
 	public function iap_register_login_v2( $request ) {
+
+		$blocked = self::registration_check( $request );
+		if ( is_wp_error( $blocked ) ) {
+			return $blocked;
+		}
 
 		if( empty( $request['email'] ) ) {
 
