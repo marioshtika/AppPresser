@@ -218,7 +218,11 @@ class AppPresser_Camera {
             'description' => $description,
         ), $atts, 'appp_shortcode_camera'));
 
-        $pt_labels = get_post_type_labels(get_post_type_object($appp_atts['post_type']));
+        $not_logged_in = wp_kses_post((string) $not_logged_in);
+        $description   = wp_kses_post((string) $description);
+
+        $pt_object = get_post_type_object($appp_atts['post_type']);
+        $pt_labels = $pt_object ? get_post_type_labels($pt_object) : null;
         $appp_atts['post_type_label'] = isset($pt_labels->new_item) ? $pt_labels->new_item : __('Post', 'apppresser-camera');
 
         ob_start();
@@ -241,7 +245,7 @@ class AppPresser_Camera {
             foreach ($appp_atts as $att_key => $att_value) {
                 //exclude some atts
                 if ($att_key != 'not_logged_in' && $att_key != 'description' && $att_key != 'post_title') {?>
-					<input type="hidden" name="appp_<?php echo $att_key; ?>" id="appp_<?php echo $att_key; ?>" value="<?php echo $att_value; ?>">
+					<input type="hidden" name="appp_<?php echo esc_attr( $att_key ); ?>" id="appp_<?php echo esc_attr( $att_key ); ?>" value="<?php echo esc_attr( is_scalar( $att_value ) ? $att_value : '' ); ?>">
 				<?php }
             }
 
