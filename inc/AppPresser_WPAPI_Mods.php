@@ -856,9 +856,17 @@ class AppPresser_WPAPI_Mods {
 				'message'  => __( 'Please check your email for your verification code.', 'apppresser' ),
 			);
 		} else {
+			$blocked = self::email_throttle( 'reset-password', $email, 0 );
+			if ( $blocked ) {
+				return $blocked;
+			}
+			if ( ! self::record_email_sent( 'reset-password', $email, 0 ) ) {
+				return self::too_many_requests_response();
+			}
 			$return = array(
-				'success' => false,
-				'message' => __( 'The email you have entered is not valid.', 'apppresser' ),
+				'success'  => true,
+				'got_code' => true,
+				'message'  => __( 'Please check your email for your verification code.', 'apppresser' ),
 			);
 		}
 
