@@ -1487,6 +1487,9 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 		if ( ! $viewer ) {
 			return false;
 		}
+		if ( ! $verified ) {
+			return false;
+		}
 		if ( $verified && user_can( $viewer, 'bp_moderate' ) ) {
 			return true;
 		}
