@@ -159,6 +159,13 @@ class AppCommunity_Members_Endpoint_V1 extends WP_REST_Users_Controller {
 			);
 		}
 
+		if ( 'edit' === $request['context'] ) {
+			$viewer = $this->appp_viewer_id( $request );
+			if ( ! ( $viewer && ( $viewer === (int) $member->ID || user_can( $viewer, 'list_users' ) ) ) ) {
+				$request['context'] = 'view';
+			}
+		}
+
 		$retval = $this->prepare_item_for_response( $member, $request );
 
 		$retval = rest_ensure_response( $retval );
@@ -340,6 +347,20 @@ class AppCommunity_Members_Endpoint_V1 extends WP_REST_Users_Controller {
 	 * @param  boolean         $edit Edit fallback.
 	 * @return boolean
 	 */
+	protected function appp_viewer_id( $request ) {
+		$current = get_current_user_id();
+		if ( $current ) {
+			return (int) $current;
+		}
+		if ( ! empty( $request['token'] ) && ! empty( $request['user_id'] ) && class_exists( 'AP_JWT' ) ) {
+			$jwt = new AP_JWT();
+			if ( true === $jwt->validate_token( $request ) ) {
+				return (int) $request['user_id'];
+			}
+		}
+		return 0;
+	}
+
 	protected function can_see( $request, $edit = false ) {
 		$user_id = $request['user_id'];
 		$retval  = false;

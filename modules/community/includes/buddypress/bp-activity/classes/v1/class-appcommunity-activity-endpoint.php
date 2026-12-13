@@ -105,7 +105,7 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 			'per_page'          => $request['per_page'],
 			'search_terms'      => $request['search'],
 			'sort'              => $request['order'],
-			'spam'              => 'spam' === $request['status'] ? 'spam_only' : 'ham_only',
+			'spam'              => 'spam' === $request['status'] && $this->appp_can_list_spam( $request ) ? 'spam_only' : 'ham_only',
 			'display_comments'  => $request['display_comments'],
 			'count_total'       => true,
 			'fields'            => 'all',
@@ -141,7 +141,13 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 
 				if ( bp_is_active( 'groups' ) ) {
 					// see if they have access to group
-					if ( groups_is_user_admin( $user_id, $group_id ) || groups_is_user_mod( $user_id, $group_id ) || groups_is_user_member( $user_id, $group_id ) || groups_is_user_creator( $user_id, $group_id ) || user_can( $user_id, 'activate_plugins' ) ) {
+					$viewer = self::community_viewer( $request );
+					$is_member = groups_is_user_admin( $user_id, $group_id ) || groups_is_user_mod( $user_id, $group_id ) || groups_is_user_member( $user_id, $group_id ) || groups_is_user_creator( $user_id, $group_id );
+					if ( $viewer[1] && $viewer[0] === $user_id ) {
+						if ( $is_member || user_can( $user_id, 'activate_plugins' ) ) {
+							$args['show_hidden'] = true;
+						}
+					} elseif ( $is_member ) {
 						$args['show_hidden'] = true;
 					}
 				} else {
@@ -218,6 +224,21 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 		$args = apply_filters( 'appcommunity_activity_get_item_args', $args, $request );
 
 		$act_item = bp_activity_get_specific( $args );
+
+		if ( is_array( $act_item ) && ! empty( $act_item['activities'] ) ) {
+			$before                 = count( $act_item['activities'] );
+			$act_item['activities'] = array_values(
+				array_filter(
+					$act_item['activities'],
+					function ( $a ) use ( $request ) {
+						return self::can_view_activity( $a, $request );
+					}
+				)
+			);
+			if ( isset( $act_item['total'] ) && is_numeric( $act_item['total'] ) ) {
+				$act_item['total'] = max( 0, (int) $act_item['total'] - ( $before - count( $act_item['activities'] ) ) );
+			}
+		}
 
 		// Prevent non-members from seeing hidden activity.
 		/*
@@ -401,8 +422,22 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 				require_once ABSPATH . 'wp-admin/includes/file.php';
 			}
 
-			$uploaded_file = wp_handle_upload( $uploadedfile, array( 'test_form' => false ) );
+			$appp_mimes    = apply_filters(
+				'appp_activity_image_mimes',
+				array(
+					'jpg|jpeg|jpe' => 'image/jpeg',
+					'gif'          => 'image/gif',
+					'png'          => 'image/png',
+					'webp'         => 'image/webp',
+					'heic'         => 'image/heic',
+				)
+			);
+			$uploaded_file = wp_handle_upload( $uploadedfile, array( 'test_form' => false, 'mimes' => $appp_mimes ) );
 
+		}
+
+		if ( is_array( $uploaded_file ) && ! empty( $uploaded_file['error'] ) ) {
+			return new WP_Error( 'rest_activity_upload_failed', $uploaded_file['error'], array( 'status' => 400 ) );
 		}
 
 		if ( $uploaded_file ) {
@@ -655,7 +690,7 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 		$validation = $AP_JWT->validate_token( $request );
 
 		// Bail early.
-		if ( $validation != true ) {
+		if ( true !== $validation ) {
 
 			if ( ! empty( $validation['error'] ) ) {
 				$msg = $validation['error'];
@@ -679,6 +714,17 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 					'status' => 404,
 				)
 			);
+		}
+
+		$action = (string) $request['action'];
+		if ( ! in_array( $action, array( 'activity_favorite', 'activity_remove_favorite', 'activity_flag' ), true ) ) {
+			$token_user = (int) $request['user_id'];
+			if ( ! self::can_view_activity( $activity, $request ) ) {
+				return new WP_Error( 'rest_update_activity_invalid_id', __( 'Invalid activity id.', 'appcommunity' ), array( 'status' => 404 ) );
+			}
+			if ( 'activity_comment' !== $request['type'] && (int) $activity->user_id !== $token_user && ! user_can( $token_user, 'bp_moderate' ) ) {
+				return new WP_Error( 'rest_activity_cannot_update', __( 'You are not allowed to update this activity.', 'appcommunity' ), array( 'status' => rest_authorization_required_code() ) );
+			}
 		}
 
 		// If activity author does not match logged_in user, block access.
@@ -1006,6 +1052,11 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 	 * @param  boolean         $edit Edit fallback.
 	 * @return boolean
 	 */
+	protected function appp_can_list_spam( $request ) {
+		list( $viewer, $verified ) = self::community_viewer( $request );
+		return $verified && $viewer && user_can( $viewer, 'bp_moderate' );
+	}
+
 	protected function can_see( $request, $edit = false ) {
 		$user_id  = $request['user_id'];
 		$activity = $this->get_activity_object( $request );
@@ -1395,5 +1446,51 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 		);
 
 		return $params;
+	}
+
+	private static function community_viewer( $request ) {
+		$current = get_current_user_id();
+		if ( $current ) {
+			return array( (int) $current, true );
+		}
+		$posted = isset( $request['user_id'] ) ? (int) $request['user_id'] : 0;
+		if ( $posted && ! empty( $request['token'] ) && class_exists( 'AP_JWT' ) ) {
+			try {
+				$jwt = new AP_JWT();
+				if ( true === $jwt->validate_token( $request ) ) {
+					return array( $posted, true );
+				}
+			} catch ( \Exception $e ) {
+				unset( $e );
+			}
+		}
+		return array( $posted, false );
+	}
+
+	private static function can_view_activity( $activity, $request ) {
+		if ( ! is_object( $activity ) ) {
+			return false;
+		}
+		$group_id = 0;
+		$private  = ! empty( $activity->hide_sitewide );
+		if ( 'groups' === $activity->component && function_exists( 'groups_get_group' ) && ! empty( $activity->item_id ) ) {
+			$group_id = (int) $activity->item_id;
+			$group    = groups_get_group( $group_id );
+			if ( empty( $group->id ) || 'public' !== $group->status ) {
+				$private = true;
+			}
+		}
+		if ( ! $private ) {
+			return true;
+		}
+		list( $viewer, $verified ) = self::community_viewer( $request );
+		if ( ! $viewer ) {
+			return false;
+		}
+		if ( $verified && user_can( $viewer, 'bp_moderate' ) ) {
+			return true;
+		}
+		$ok = ( (int) $activity->user_id === $viewer ) || ( $group_id && function_exists( 'groups_is_user_member' ) && groups_is_user_member( $viewer, $group_id ) );
+		return (bool) $ok;
 	}
 }

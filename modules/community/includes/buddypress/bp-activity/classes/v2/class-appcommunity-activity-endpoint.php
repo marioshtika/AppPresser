@@ -61,6 +61,13 @@ class AppCommunity_Activity_Endpoint_V2 extends WP_REST_Users_Controller {
 	public function update_item( $request ) {
 		$user_id = $request['user_id'];
 
+		if ( ! is_null( $user_id ) && in_array( $request['action'], array( 'activity_favorite', 'activity_remove_favorite' ), true ) ) {
+			$user_id = self::resolve_request_user( $user_id );
+			if ( is_wp_error( $user_id ) ) {
+				return $user_id;
+			}
+		}
+
 		if ( ( 'activity_favorite' === $request['action'] ) && ! is_null( $user_id ) ) {
 			$retval = bp_activity_add_user_favorite( $request['id'], $user_id );
 		} elseif ( ( 'activity_remove_favorite' === $request['action'] ) && ! is_null( $user_id ) ) {
@@ -312,5 +319,28 @@ class AppCommunity_Activity_Endpoint_V2 extends WP_REST_Users_Controller {
 		}
 
 		return $response;
+	}
+
+	private static function can_act_for_user( $user_id ) {
+		$user_id = (int) $user_id;
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+		if ( get_current_user_id() === $user_id ) {
+			return true;
+		}
+		return current_user_can( 'edit_user', $user_id );
+	}
+
+	private static function resolve_request_user( $requested_user_id, $check = 'user_id_mismatch' ) {
+		$current   = get_current_user_id();
+		$requested = (int) $requested_user_id;
+		if ( $requested <= 0 ) {
+			return $current;
+		}
+		if ( self::can_act_for_user( $requested ) ) {
+			return $requested;
+		}
+		return new WP_Error( 'appp_forbidden_user', __( 'You can only do this for your own account.', 'apppresser' ), array( 'status' => 403 ) );
 	}
 }
