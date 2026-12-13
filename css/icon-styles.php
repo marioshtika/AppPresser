@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 
 if ( AppPresser::is_mp6() ) {
 	echo '<style type="text/css">

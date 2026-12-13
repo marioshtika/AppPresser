@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 
 /**
  * Theme updater class. This code does not update any plugins or themes hosted on wordpress.org, it is for extensions that are hosted on apppresser.com.

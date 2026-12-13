@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 /**
  * Admin Settings Log Pages
  *
@@ -94,8 +95,12 @@ class AppPresser_Log_Admin extends AppPresser {
 		$log = array();
 
 		foreach ( $post_vars as $key ) {
-			$value       = isset( $_POST[ $key ] ) ? wp_unslash( $_POST[ $key ] ) : '';
-			$log[ $key ] = sanitize_text_field( $value );
+			$value       = isset( $_POST[ $key ] ) && is_string( $_POST[ $key ] ) ? wp_unslash( $_POST[ $key ] ) : '';
+			$log[ $key ] = substr( sanitize_text_field( $value ), 0, 2000 );
+		}
+
+		if ( ! is_user_logged_in() ) {
+			$log['title'] = '[unauthenticated client] ' . $log['title'];
 		}
 
 		do_action( 'appp_debug_log', $log['title'], $log['var'], $log['file'], $log['function'], $log['line'] );

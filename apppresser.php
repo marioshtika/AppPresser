@@ -5,7 +5,7 @@ Plugin URI: http://apppresser.com
 Description: A mobile app development framework for WordPress.
 Text Domain: apppresser
 Domain Path: /languages
-Version: 5.2.0
+Version: 5.2.1
 Author: AppPresser Team
 Author URI: http://apppresser.com
 License: GPLv2 or later
@@ -36,7 +36,7 @@ use Tmeister\Firebase\JWT\Key;
 
 class AppPresser {
 
-	const VERSION           = '5.2.0';
+	const VERSION           = '5.2.1';
 	const SETTINGS_NAME     = 'appp_settings';
 	public static $settings = 'false';
 	public static $instance = null;
@@ -666,11 +666,18 @@ class AppPresser {
 			update_option( 'appp_settings_ver', self::$deprecate_ver, true );
 		} elseif ( isset( $_GET['appp_deprecate_ver'] ) && is_numeric( $_GET['appp_deprecate_ver'] ) ) {
 			self::$deprecate_ver = (int) $_GET['appp_deprecate_ver'];
-			update_option( 'appp_deprecate_ver', self::$deprecate_ver, true );
-			update_option( 'appp_settings_ver', self::$deprecate_ver, true );
+			add_action( 'init', array( __CLASS__, 'maybe_save_deprecate_version' ) );
 		} else {
 			self::$deprecate_ver = get_option( 'appp_deprecate_ver', self::$deprecate_ver );
 		}
+	}
+
+	public static function maybe_save_deprecate_version() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		update_option( 'appp_deprecate_ver', (int) self::$deprecate_ver, true );
+		update_option( 'appp_settings_ver', (int) self::$deprecate_ver, true );
 	}
 
 	public static function is_deprecated( $deprecate_ver = 0 ) {
