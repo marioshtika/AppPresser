@@ -271,7 +271,10 @@ if ( ! class_exists( 'AppLMS_Functions' ) ) {
 			$course_id = isset( $_POST['course_id'] ) ? absint( $_POST['course_id'] ) : 0;
 			$lesson_id = isset( $_POST['lesson_id'] ) ? absint( $_POST['lesson_id'] ) : 0;
 
-			if ( is_user_logged_in() && ! self::can_act_for_user( $user_id ) ) {
+			if ( ! is_user_logged_in() ) {
+				wp_send_json_error( 'Please log in.', 401 );
+			}
+			if ( ! self::can_act_for_user( $user_id ) ) {
 				wp_send_json_error( 'You can only do this for your own account.', 403 );
 			}
 
