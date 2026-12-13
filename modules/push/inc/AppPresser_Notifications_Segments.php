@@ -324,6 +324,9 @@ class AppPresser_Notifications_Segments {
 		if ( ! is_user_logged_in() ) {
 			wp_die( wp_json_encode( array( 'status' => 'not logged in' ) ) );
 		}
+		if ( ! check_ajax_referer( 'appp_segment_push', '_ajax_nonce', false ) ) {
+			wp_die( wp_json_encode( array( 'status' => 'invalid nonce' ) ), '', array( 'response' => 403 ) );
+		}
 
 		$data = $this->verify_user_preferences();
 		if ( is_array( $data ) ) {
