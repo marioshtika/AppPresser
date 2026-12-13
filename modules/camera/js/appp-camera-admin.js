@@ -44,7 +44,7 @@ window.appcamera = {
 		url: function() {
 			// add query vars to our ajax url
 			var action = this.get( 'approved' ) ? 'approve' : 'deny';
-			var url = window.ajaxurl +'?action='+ appData.action +'&id='+ encodeURIComponent( this.id ) +'&approved='+ encodeURIComponent( action );
+			var url = window.ajaxurl +'?action='+ appData.action +'&id='+ encodeURIComponent( this.id ) +'&approved='+ encodeURIComponent( action ) +'&nonce='+ encodeURIComponent( appData.nonce || '' );
 			return url;
 		}
 	});

@@ -72,7 +72,14 @@ class CameraEndpoint extends WP_REST_Controller {
         }
         $returnArray = [];
         $attachments = get_posts($args);
+        $queued      = self::queuedAttachmentIds();
         foreach ($attachments as $attachment) {
+            if (isset($queued[(int) $attachment->ID])) {
+                continue;
+            }
+            if ($attachment->post_parent && !self::canSeeParent((int) $attachment->post_parent)) {
+                continue;
+            }
             $attachmentUrl = wp_get_attachment_url($attachment->ID);
             $returnArray[] = [
                 'id' => $attachment->ID,
@@ -84,6 +91,48 @@ class CameraEndpoint extends WP_REST_Controller {
 
         // Filter the media images array
         return apply_filters('appcamera_media_images_values', $returnArray, $request);
+    }
+
+    public static function queuedAttachmentIds() {
+        $ids   = array();
+        $queue = get_option('appp_moderation_photos', array());
+        if (is_array($queue)) {
+            foreach ($queue as $item) {
+                $id = is_array($item) ? (isset($item['attachment_id']) ? (int) $item['attachment_id'] : 0) : (int) $item;
+                if ($id) {
+                    $ids[$id] = true;
+                }
+            }
+        }
+        return $ids;
+    }
+
+    public static function canSeeParent($parentId) {
+        $status = get_post_status($parentId);
+        if (false === $status) {
+            return true;
+        }
+        if ('publish' === $status && empty(get_post($parentId)->post_password)) {
+            return true;
+        }
+        return current_user_can('read_post', $parentId);
+    }
+
+    public static function canAttachTo($postId) {
+        $post = get_post($postId);
+        if (!$post || 'attachment' === $post->post_type) {
+            return false;
+        }
+        $type    = get_post_type_object($post->post_type);
+        $allowed = ('publish' === $post->post_status && $type && $type->public) || current_user_can('edit_post', $postId);
+        return (bool) apply_filters('appp_camera_can_attach_to', $allowed, $postId, get_current_user_id());
+    }
+
+    public static function canCreateType($postType) {
+        $type     = get_post_type_object($postType);
+        $internal = array('attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face');
+        $allowed  = $type && !in_array($postType, $internal, true) && ($type->public || current_user_can($type->cap->create_posts));
+        return (bool) apply_filters('appp_camera_can_create_post_type', $allowed, $postType, get_current_user_id());
     }
 
     public function uploadImage($request) {
@@ -106,6 +155,9 @@ class CameraEndpoint extends WP_REST_Controller {
         }
 
         $uploadedFile = wp_handle_upload($files['appp_cam_file'], ['test_form' => false]);
+        if (is_array($uploadedFile) && isset($uploadedFile['error'])) {
+            return new WP_Error('rest_upload_image_failed', $uploadedFile['error'], array('status' => 500));
+        }
         if ($uploadedFile) {
             $photoUploadModeration = appp_get_setting('photo_upload_moderation');
 
@@ -127,6 +179,11 @@ class CameraEndpoint extends WP_REST_Controller {
             if ($request['action'] === 'this' && isset($request['appp_cam_post_id'])) {
                 // Check if should be attached to the current post
                 $postId = $request['appp_cam_post_id'];
+                if (absint($postId) && !self::canAttachTo(absint($postId))) {
+                    $postId = 0;
+                }
+            } elseif ($request['action'] === 'new' && isset($request['appp_post_type']) && !self::canCreateType(sanitize_key($request['appp_post_type']))) {
+                return new WP_Error('rest_upload_post_type_not_allowed', __('Photos cannot create this type of content.', 'appcamera'), array('status' => 403));
             } elseif ($request['action'] === 'new' && isset($request['appp_post_type'])) {
                 // Create a new post to attach image to
                 $postTitle = $request['appp_cam_post_title'];

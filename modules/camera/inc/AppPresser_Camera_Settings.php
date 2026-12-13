@@ -202,8 +202,12 @@ class AppPresser_Camera_Settings extends AppPresser_Camera {
 			wp_send_json_error( $request );
 		}
 
+		if ( ! current_user_can( self::moderation_capability() ) || ! check_ajax_referer( 'appp_photo_moderation', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'You are not allowed to moderate photos.', 'apppresser-camera' ) ), 403 );
+		}
+
 		$attachment_id = absint( $_REQUEST['id'] );
-		$approval      = in_array( $_REQUEST['approved'], array( 'deny', 'approve' ) ) ? $_REQUEST['approved'] : false;
+		$approval      = in_array( $_REQUEST['approved'], array( 'deny', 'approve' ), true ) ? $_REQUEST['approved'] : false;
 
 		// Check for proper data, deny or approve
 		if ( $approval ) {
@@ -211,6 +215,9 @@ class AppPresser_Camera_Settings extends AppPresser_Camera {
 
 			// Update moderation queue option
 			$post_parent_id = $this->update_moderation_queue( $attachment_id );
+			if ( false === $post_parent_id ) {
+				wp_send_json_error( $request );
+			}
 
 			// Handle the moderation and report back
 			$success = $this->handle_moderation( $attachment_id, 'approve' == $approval, $post_parent_id );
@@ -235,6 +242,17 @@ class AppPresser_Camera_Settings extends AppPresser_Camera {
 		$is_email = ( isset( $_GET['appp_approve'] ) || isset( $_GET['appp_deny'] ) );
 		if ( ! $is_admin && ! $is_email )
 			return;
+
+		if ( isset( $_POST['appp_handle_photos'] ) ) {
+			if ( ! is_user_logged_in() || ! current_user_can( self::moderation_capability() ) || ! isset( $_POST['appp_moderation_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['appp_moderation_nonce'] ) ), 'appp_photo_moderation' ) ) {
+				return;
+			}
+		}
+		foreach ( array( 'appp_approve', 'appp_deny' ) as $email_param ) {
+			if ( isset( $_GET[ $email_param ] ) && ! is_string( $_GET[ $email_param ] ) ) {
+				return;
+			}
+		}
 
 		$attachments = self::get_photos();
 		$attachments = is_array( $attachments ) ? $attachments : array();
@@ -266,20 +284,27 @@ class AppPresser_Camera_Settings extends AppPresser_Camera {
 		$do_delete = ( ( isset( $_POST['appp_handle_photos'] ) && $_POST['appp_handle_photos'] == 'Deny' ) || $email_action == 'denied' );
 
 		foreach ( $post_attachments as $attachment_id ) {
-			
-			if( is_array( $attachment_id ) ) {
-				$parent_id = $attachment_id['parent_id'];
-				$attachment_id = $attachment_id['attachment_id'];
-			} else {
-				$parent_id = 0;
 
-				// see if there is a parent_id for this attachment_id
-				foreach ($attachments as $attachment) {
-					if( is_array($attachment) && $attachment['attachment_id'] == $attachment_id ) {
-						$parent_id = $attachment['parent_id'];
-						continue;
-					}
+			if ( is_array( $attachment_id ) ) {
+				$attachment_id = isset( $attachment_id['attachment_id'] ) ? $attachment_id['attachment_id'] : 0;
+			}
+			$attachment_id = absint( $attachment_id );
+
+			$in_queue  = false;
+			$parent_id = 0;
+			foreach ( $attachments as $attachment ) {
+				if ( is_array( $attachment ) && isset( $attachment['attachment_id'] ) && (int) $attachment['attachment_id'] === $attachment_id ) {
+					$in_queue  = true;
+					$parent_id = isset( $attachment['parent_id'] ) ? absint( $attachment['parent_id'] ) : 0;
+					break;
+				} elseif ( ! is_array( $attachment ) && (int) $attachment === $attachment_id ) {
+					$in_queue = true;
+					break;
 				}
+			}
+
+			if ( ! $attachment_id || ! $in_queue ) {
+				continue;
 			}
 
 			$this->handle_moderation( $attachment_id, ! $do_delete, $parent_id );
@@ -297,8 +322,13 @@ class AppPresser_Camera_Settings extends AppPresser_Camera {
 			exit();
 		}
 
-		wp_redirect( $_SERVER['REQUEST_URI'] );
+		wp_safe_redirect( esc_url_raw( add_query_arg( 'page', self::$moderation_slug, admin_url( 'admin.php' ) ) ) );
+		exit;
 
+	}
+
+	public static function moderation_capability() {
+		return apply_filters( 'appp_camera_moderation_capability', 'manage_options' );
 	}
 
 	/**
@@ -437,6 +467,7 @@ class AppPresser_Camera_Settings extends AppPresser_Camera {
 	public function update_moderation_queue( $attachment_id ) {
 
 		$post_parent_id = 0;
+		$this_id        = false;
 
 		// Get the queue
 		$queue = get_option( 'appp_moderation_photos', array() );

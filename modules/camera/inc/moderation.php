@@ -6,11 +6,12 @@ $attachments = self::get_photos();
 if ( ! is_array( $attachments ) )
 	$attachments = array();
 
-wp_enqueue_script( 'appp-camera-admin', self::$plugin_url .'js/appp-camera-admin.js', array( 'wp-backbone' ), self::VERSION );
+wp_enqueue_script( 'appp-camera-admin', self::$plugin_url .'js/appp-camera-admin.js', array( 'wp-backbone' ), self::VERSION . '-sec521' );
 $appCamAdmin = array(
 	'tableTemplate' => '#apppresser-moderation-form tbody',
 	'rowTemplate'   => 'rowTemplate',
 	'action'        => 'image_approval_handler',
+	'nonce'         => wp_create_nonce( 'appp_photo_moderation' ),
 	'settingsURL'   => esc_url( add_query_arg( 'page', AppPresser_Admin_Settings::$page_slug, admin_url( 'admin.php' ) ) ),
 	'no_photos'     => __( 'No Photos to Moderate.', 'apppresser-camera' ),
 	'redirected'    => __( ' You will be redirected shortly.', 'apppresser-camera' ),
@@ -25,6 +26,7 @@ wp_localize_script( 'appp-camera-admin', 'appCamAdmin', $appCamAdmin );
 	<div class="have-photos">
 		<p><?php _e( 'Check the photos you would like to Approve or Deny.', 'apppresser-camera' ); ?></p>
 		<form method="post" id="apppresser-moderation-form">
+			<?php wp_nonce_field( 'appp_photo_moderation', 'appp_moderation_nonce' ); ?>
 			<table class="wp-list-table widefat fixed media" cellspacing="0">
 				<thead>
 					<tr>
@@ -46,7 +48,7 @@ wp_localize_script( 'appp-camera-admin', 'appCamAdmin', $appCamAdmin );
 		</form>
 	</div>
 	<?php } else { ?>
-		<p class="no-photos"><?php echo $appCamAdmin['no_photos']; ?></p>
+		<p class="no-photos"><?php echo esc_html( $appCamAdmin['no_photos'] ); ?></p>
 	<?php } ?>
 </div>
 
