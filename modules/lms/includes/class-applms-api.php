@@ -333,6 +333,8 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 				if ( is_wp_error( $user_id ) ) {
 					return $user_id;
 				}
+			} else {
+				return new WP_Error( 'rest_authorization_required', __( 'Sorry, you are not allowed to do that.', 'applms' ), array( 'status' => rest_authorization_required_code() ) );
 			}
 
 			$res = learndash_process_mark_complete( $user_id, $post_id, false, $course_id );
