@@ -240,6 +240,16 @@ class AppCommunity_Messages_Endpoint_V1 extends WP_REST_Controller {
 			);
 		}
 
+		if ( function_exists( 'messages_check_thread_access' ) && ! current_user_can( 'bp_moderate' ) && ! messages_check_thread_access( (int) $request['thread_id'], ( (int) $request['user_id'] ? (int) $request['user_id'] : get_current_user_id() ) ) ) {
+			return new WP_Error(
+				'message_thread_access_denied',
+				__( 'You are not part of this conversation.', 'appcommunity' ),
+				array(
+					'status' => 403,
+				)
+			);
+		}
+
 		$args = array(
 			'sender_id'  => $request['user_id'],
 			'recipients' => array( $request['recipients'] ),
@@ -285,7 +295,10 @@ class AppCommunity_Messages_Endpoint_V1 extends WP_REST_Controller {
 			);
 		}
 
-		if ( ! $this->can_see( $request ) ) {
+		$url_params = $request->get_url_params();
+		$thread_id  = isset( $url_params['id'] ) ? (int) $url_params['id'] : 0;
+
+		if ( ! $this->can_see( $request, $thread_id ) ) {
 			return new WP_Error(
 				'rest_user_cannot_view_messages',
 				__( 'Sorry, you cannot view the messages.', 'appcommunity' ),

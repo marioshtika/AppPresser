@@ -138,6 +138,16 @@ class BuddyBoss_Messages_Endpoint_V1 extends BP_REST_Messages_Endpoint {
 			);
 		}
 
+		if ( function_exists( 'messages_check_thread_access' ) && ! current_user_can( 'bp_moderate' ) && ! messages_check_thread_access( (int) $request['thread_id'], ( (int) $request['user_id'] ? (int) $request['user_id'] : get_current_user_id() ) ) ) {
+			return new WP_Error(
+				'message_thread_access_denied',
+				__( 'You are not part of this conversation.', 'appcommunity' ),
+				array(
+					'status' => 403,
+				)
+			);
+		}
+
 		$args = array(
 			'sender_id'  => $request['user_id'],
 			'recipients' => array( $request['recipients'] ),
@@ -157,6 +167,16 @@ class BuddyBoss_Messages_Endpoint_V1 extends BP_REST_Messages_Endpoint {
 	public function send_message_permissions_check( $request ) {
 		// Bail early.
 		if ( ! is_user_logged_in() ) {
+			return new WP_Error(
+				'rest_authorization_required',
+				__( 'Sorry, you are not allowed to send this message.', 'appcommunity' ),
+				array(
+					'status' => rest_authorization_required_code(),
+				)
+			);
+		}
+
+		if ( isset( $request['user_id'] ) && (int) $request['user_id'] !== get_current_user_id() && ! current_user_can( 'bp_moderate' ) ) {
 			return new WP_Error(
 				'rest_authorization_required',
 				__( 'Sorry, you are not allowed to send this message.', 'appcommunity' ),

@@ -104,6 +104,16 @@ class AppCommunity_Notifications_Endpoint_V2 extends WP_REST_Controller {
 			);
 		}
 
+		if ( (int) $user->ID !== get_current_user_id() && ! current_user_can( 'bp_moderate' ) ) {
+			return new WP_Error(
+				'appcommunity_rest_authorization_required',
+				__( 'Sorry, you can only update your own notifications.', 'appcommunity' ),
+				array(
+					'status' => rest_authorization_required_code(),
+				)
+			);
+		}
+
 		return true;
 	}
 

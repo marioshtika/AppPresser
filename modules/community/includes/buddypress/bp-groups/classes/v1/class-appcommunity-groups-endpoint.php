@@ -120,6 +120,22 @@ class AppCommunity_Groups_Endpoint_V1 extends WP_REST_Controller {
 
 		$group = groups_get_group( $request['group_id'] );
 
+		if ( 'hidden' === $group->status ) {
+			$appp_uid = (int) $request['user_id'];
+			if ( function_exists( 'groups_check_user_has_invite' ) && groups_check_user_has_invite( $appp_uid, (int) $group->id ) && groups_accept_invite( $appp_uid, (int) $group->id ) ) {
+				$retval = array(
+					'status'  => 'joined_group',
+					'message' => 'Joined group.',
+				);
+			} else {
+				$retval = array(
+					'status'  => 'error',
+					'message' => 'Could not join group.',
+				);
+			}
+			return rest_ensure_response( $retval );
+		}
+
 		if ( 'private' == $group->status ) {
 
 			$request = groups_send_membership_request( $request['user_id'], $request['group_id'] );
@@ -185,8 +201,14 @@ class AppCommunity_Groups_Endpoint_V1 extends WP_REST_Controller {
 		);
 
 		// Admins and moderators can see it all.
-		if ( user_can( $request['user_id'], 'bp_moderate' ) ) {
+		$appp_viewer = self::community_viewer( $request );
+		$appp_uid    = (int) $request['user_id'];
+		if ( $appp_viewer[1] && $appp_viewer[0] && user_can( $appp_viewer[0], 'bp_moderate' ) ) {
 			$args['show_hidden'] = true;
+		} elseif ( $appp_viewer[1] && $appp_uid && $appp_viewer[0] === $appp_uid ) {
+			$args['show_hidden'] = ! empty( $args['show_hidden'] );
+		} elseif ( empty( $args['show_hidden'] ) || ! $appp_uid ) {
+			$args['show_hidden'] = false;
 		}
 
 		$args = apply_filters( 'appcommunity_groups_get_items_args', $args, $request );
@@ -619,13 +641,18 @@ class AppCommunity_Groups_Endpoint_V1 extends WP_REST_Controller {
 			return true;
 		}
 
+		list( $viewer, $verified ) = self::community_viewer( $request );
+		if ( ! $viewer ) {
+			return false;
+		}
+
 		// Moderators as well.
-		if ( user_can( $request['user_id'], 'bp_moderate' ) ) {
+		if ( $verified && user_can( $viewer, 'bp_moderate' ) ) {
 			return true;
 		}
 
 		// User is a member of the group.
-		if ( (bool) groups_is_user_member( $request['user_id'], $group->id ) ) {
+		if ( (bool) groups_is_user_member( $viewer, $group->id ) ) {
 			return true;
 		}
 
@@ -916,5 +943,24 @@ class AppCommunity_Groups_Endpoint_V1 extends WP_REST_Controller {
 		);
 
 		return $params;
+	}
+
+	private static function community_viewer( $request ) {
+		$current = get_current_user_id();
+		if ( $current ) {
+			return array( (int) $current, true );
+		}
+		$posted = isset( $request['user_id'] ) ? (int) $request['user_id'] : 0;
+		if ( $posted && ! empty( $request['token'] ) && class_exists( 'AP_JWT' ) ) {
+			try {
+				$jwt = new AP_JWT();
+				if ( true === $jwt->validate_token( $request ) ) {
+					return array( $posted, true );
+				}
+			} catch ( \Exception $e ) {
+				unset( $e );
+			}
+		}
+		return array( $posted, false );
 	}
 }
