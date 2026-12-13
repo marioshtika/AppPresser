@@ -690,11 +690,11 @@ class AppPresser_Admin_Settings extends AppPresser {
 					$value      = appp_get_theme_mod( $key, $default ); // i.e. #000a7c
 					$appp_theme = appp_get_setting( 'appp_theme' ); // i.e. 'ion'
 
-					$field .= sprintf( '<input type="text" value="%1$s" name="appp_settings[theme_mods_%2$s][%3$s]" class="app-color-field" data-default-color="%4$s" />', $value, $appp_theme, $key, $default );
+					$field .= sprintf( '<input type="text" value="%1$s" name="appp_settings[theme_mods_%2$s][%3$s]" class="app-color-field" data-default-color="%4$s" />', esc_attr( is_scalar( $value ) ? $value : '' ), $appp_theme, $key, esc_attr( $default ) );
 					break;
 
 				case 'file':
-					$field .= sprintf( '<input class="custom_media_url" id="apppresser--%1$s" type="text" name="appp_settings[%2$s]" value="%3$s" style="margin-bottom:10px; clear:right;"><a href="#" class="button-primary custom_media_upload">Choose File</a>' . "\n", $key, $key, $value );
+					$field .= sprintf( '<input class="custom_media_url" id="apppresser--%1$s" type="text" name="appp_settings[%2$s]" value="%3$s" style="margin-bottom:10px; clear:right;"><a href="#" class="button-primary custom_media_upload">Choose File</a>' . "\n", $key, $key, esc_attr( is_scalar( $value ) ? $value : '' ) );
 					if ( $args['description'] ) {
 						$field .= '&nbsp; <span class="description">' . $args['description'] . '</span>';
 					}
@@ -710,7 +710,7 @@ class AppPresser_Admin_Settings extends AppPresser {
 
 				default:
 					// Filter allows devs to modify default field type or override it
-					$field .= sprintf( '<input class="regular-text" type="text" id="apppresser--%1$s" name="appp_settings[%2$s]" value="%3$s" />' . "\n", $key, $key, $value );
+					$field .= sprintf( '<input class="regular-text" type="text" id="apppresser--%1$s" name="appp_settings[%2$s]" value="%3$s" />' . "\n", $key, $key, esc_attr( is_scalar( $value ) ? $value : '' ) );
 					break;
 			}
 		endif; // End check for custom type
@@ -1005,9 +1005,15 @@ class AppPresser_Admin_Settings extends AppPresser {
 	public static function set_deprecate_version( $deprecate_ver = null ) {
 		if ( isset( $_GET['appp_settings_ver'] ) && is_numeric( $_GET['appp_settings_ver'] ) ) {
 			self::$deprecate_ver = (int) $_GET['appp_settings_ver'];
-			update_option( 'appp_settings_ver', self::$deprecate_ver, true );
+			add_action( 'init', array( __CLASS__, 'maybe_save_settings_version' ) );
 		} else {
 			self::$deprecate_ver = get_option( 'appp_settings_ver', self::$deprecate_ver );
+		}
+	}
+
+	public static function maybe_save_settings_version() {
+		if ( current_user_can( 'manage_options' ) ) {
+			update_option( 'appp_settings_ver', (int) self::$deprecate_ver, true );
 		}
 	}
 

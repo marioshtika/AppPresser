@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 
 class AppPresser_Extend_Comments {
 
@@ -42,11 +43,17 @@ class AppPresser_Extend_Comments {
 	}
 
 	private function getCommentChildren( $parentId ) {
-		$children = get_comments(
-			array(
-				'parent' => $parentId,
-			)
+		$moderator = current_user_can( 'moderate_comments' );
+		$args      = array(
+			'parent' => $parentId,
 		);
+		if ( ! $moderator ) {
+			$args['status'] = 'approve';
+			if ( get_current_user_id() ) {
+				$args['include_unapproved'] = array( get_current_user_id() );
+			}
+		}
+		$children = get_comments( $args );
 
 		$childrenComment = array();
 
@@ -57,7 +64,7 @@ class AppPresser_Extend_Comments {
 				'parent'             => (int) $child->comment_parent,
 				'author'             => (int) $child->user_id,
 				'author_name'        => $child->comment_author,
-				'author_email'       => $child->comment_author_email,
+				'author_email'       => $moderator ? $child->comment_author_email : '',
 				'author_url'         => $child->comment_author_url,
 				'date'               => mysql_to_rfc3339( $child->comment_date ),
 				'date_gmt'           => mysql_to_rfc3339( $child->comment_date_gmt ),

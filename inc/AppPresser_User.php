@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 
 use Tmeister\Firebase\JWT\JWT;
 
@@ -36,22 +37,67 @@ class AppPresser_User {
 		return $retval;
 	}
 
+	const COOKIE_AUTH_META = 'app_cookie_auth_tokens';
+
 	/*
 	 * Encrypts string for later decoding
 	 */
 	private static function doCookieAuth( $userId ) {
-		if ( function_exists( 'openssl_encrypt' ) ) {
-			$key        = substr( AUTH_KEY, 2, 5 );
-			$iv         = substr( AUTH_KEY, 0, 16 );
-			$cipher     = 'AES-128-CBC';
-			$ciphertext = openssl_encrypt( $userId, $cipher, $key, 0, $iv );
-			update_user_meta( $userId, 'app_cookie_auth', $ciphertext );
-			return $ciphertext;
-		} else {
-			// no openssl installed
-			delete_user_meta( $userId, 'app_cookie_auth' );
-			return null;
+		$userId = (int) $userId;
+		$token  = '1.' . $userId . '.' . wp_generate_password( 40, false, false );
+
+		$tokens = get_user_meta( $userId, self::COOKIE_AUTH_META, true );
+		$tokens = is_array( $tokens ) ? $tokens : array();
+		$now    = time();
+		foreach ( $tokens as $hash => $expires ) {
+			if ( (int) $expires < $now ) {
+				unset( $tokens[ $hash ] );
+			}
 		}
+		$tokens[ hash( 'sha256', $token ) ] = $now + (int) apply_filters( 'appp_cookie_auth_ttl', 60 * DAY_IN_SECONDS, $userId );
+		$tokens = array_slice( $tokens, -(int) apply_filters( 'appp_cookie_auth_max_tokens', 5, $userId ), null, true );
+		update_user_meta( $userId, self::COOKIE_AUTH_META, $tokens );
+
+		delete_user_meta( $userId, 'app_cookie_auth' );
+
+		return $token;
+	}
+
+	public static function consume_cookie_auth( $value ) {
+		$value = is_string( $value ) ? trim( $value ) : '';
+		if ( '' === $value || strlen( $value ) > 200 ) {
+			return 0;
+		}
+
+		if ( preg_match( '/^1\.(\d+)\.([A-Za-z0-9]{40})$/', $value, $m ) ) {
+			$user_id = (int) $m[1];
+			$tokens  = get_user_meta( $user_id, self::COOKIE_AUTH_META, true );
+			$hash    = hash( 'sha256', $value );
+			if ( is_array( $tokens ) ) {
+				foreach ( $tokens as $stored => $expires ) {
+					if ( hash_equals( (string) $stored, $hash ) ) {
+						unset( $tokens[ $stored ] );
+						update_user_meta( $user_id, self::COOKIE_AUTH_META, $tokens );
+						return ( (int) $expires >= time() && get_user_by( 'id', $user_id ) ) ? $user_id : 0;
+					}
+				}
+			}
+			return 0;
+		}
+
+		if ( ! self::legacy_window_open( 'cookie_auth', self::LEGACY_COOKIE_AUTH_WINDOW ) || ! function_exists( 'openssl_decrypt' ) ) {
+			return 0;
+		}
+		$user_id = (int) openssl_decrypt( $value, 'AES-128-CBC', substr( AUTH_KEY, 2, 5 ), 0, substr( AUTH_KEY, 0, 16 ) );
+		if ( $user_id <= 0 || ! get_user_by( 'id', $user_id ) ) {
+			return 0;
+		}
+		$meta = get_user_meta( $user_id, 'app_cookie_auth', true );
+		if ( is_string( $meta ) && '' !== $meta && hash_equals( $meta, $value ) ) {
+			delete_user_meta( $user_id, 'app_cookie_auth' );
+			return $user_id;
+		}
+		return 0;
 	}
 
 	private static function generateToken( $user ) {
@@ -82,4 +128,27 @@ class AppPresser_User {
 			return null;
 		}
 	}
+
+	const UPGRADE_OPTION = 'appp_security_521_upgraded_at';
+
+	const LEGACY_CODE_WINDOW = DAY_IN_SECONDS;
+
+	const LEGACY_COOKIE_AUTH_WINDOW = WEEK_IN_SECONDS;
+
+	public static function record_upgrade_time() {
+		if ( ! get_option( self::UPGRADE_OPTION ) ) {
+			add_option( self::UPGRADE_OPTION, time(), '', false );
+		}
+	}
+
+	private static function upgrade_time() {
+		$t = (int) get_option( self::UPGRADE_OPTION, 0 );
+		return $t ? $t : time();
+	}
+
+	public static function legacy_window_open( $what, $seconds ) {
+		$seconds = (int) apply_filters( 'appp_security_legacy_window', $seconds, $what );
+		return ( time() - self::upgrade_time() ) <= $seconds;
+	}
 }
+add_action( 'init', array( 'AppPresser_User', 'record_upgrade_time' ), 1 );
