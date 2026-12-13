@@ -134,7 +134,11 @@ if ( ! class_exists( 'AppLMS_Functions' ) ) {
 			}
 
 			$course_id = $_POST['course_id'];
-			$user_id   = $_POST['user_id'];
+			$user_id   = absint( $_POST['user_id'] );
+
+			if ( ! self::can_act_for_user( $user_id ) ) {
+				$user_id = get_current_user_id();
+			}
 
 			$course_progress = get_user_meta( $user_id, '_sfwd-course_progress', true );
 
@@ -262,10 +266,14 @@ if ( ! class_exists( 'AppLMS_Functions' ) ) {
 			}
 
 			$post_id   = $_POST['post_id'];
-			$user_id   = $_POST['user_id'];
-			$post_type = $_POST['post_type'];
-			$course_id = $_POST['course_id'];
-			$lesson_id = $_POST['lesson_id'];
+			$user_id   = absint( $_POST['user_id'] );
+			$post_type = isset( $_POST['post_type'] ) ? sanitize_key( $_POST['post_type'] ) : '';
+			$course_id = isset( $_POST['course_id'] ) ? absint( $_POST['course_id'] ) : 0;
+			$lesson_id = isset( $_POST['lesson_id'] ) ? absint( $_POST['lesson_id'] ) : 0;
+
+			if ( is_user_logged_in() && ! self::can_act_for_user( $user_id ) ) {
+				wp_send_json_error( 'You can only do this for your own account.', 403 );
+			}
 
 			$res = learndash_process_mark_complete( $user_id, $post_id, false, $course_id );
 
@@ -582,6 +590,17 @@ if ( ! class_exists( 'AppLMS_Functions' ) ) {
 			}
 
 			return false; // No user where found in the given token
+		}
+
+		private static function can_act_for_user( $user_id ) {
+			$user_id = (int) $user_id;
+			if ( $user_id <= 0 ) {
+				return false;
+			}
+			if ( get_current_user_id() === $user_id ) {
+				return true;
+			}
+			return current_user_can( 'edit_user', $user_id );
 		}
 	}
 
