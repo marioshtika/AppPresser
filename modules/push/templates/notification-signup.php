@@ -32,7 +32,7 @@ if ( is_user_logged_in() ) :
 
 	?>
 <div class="ionic">
-	<ul class="notification-signup list">
+	<ul class="notification-signup list" data-nonce="<?php echo esc_attr( wp_create_nonce( 'appp_segment_push' ) ); ?>">
 		<!-- <li><h2><?php _e( $shortcode_atts['title'], 'apppush' ); ?></h2></li> -->
 		<?php
 

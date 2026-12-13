@@ -42,6 +42,7 @@ window.appp_segments_push = (function (window, document, $, undefined) {
 			term_id: $(checkbox).data('termId'),
 			post_type: $(checkbox).data('postType'),
 			status: ($(checkbox).is(':checked')) ? 'on' : 'off',
+			_ajax_nonce: $(checkbox).closest('[data-nonce]').data('nonce') || ''
 		};
 
 		$.ajax({

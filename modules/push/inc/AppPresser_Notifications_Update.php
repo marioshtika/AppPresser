@@ -122,7 +122,7 @@ class AppPresser_Notifications_Update extends AppPresser_API_Response_Viewer {
 						$value = $value[0];
 
 						if ( is_serialized( $value ) ) {
-							$value      = unserialize( $value );
+							$value      = self::safe_unserialize( $value );
 							$device_ids = array_merge( $device_ids, $value );
 						} else {
 							array_push( $device_ids, $value );
@@ -844,6 +844,13 @@ class AppPresser_Notifications_Update extends AppPresser_API_Response_Viewer {
 			$pass[] = $chars[ $n ];
 		}
 		return implode( $pass ); // turn the array into a string
+	}
+
+	private static function safe_unserialize( $value ) {
+		if ( ! is_string( $value ) || ! is_serialized( $value ) ) {
+			return $value;
+		}
+		return @unserialize( trim( $value ), array( 'allowed_classes' => false ) );
 	}
 }
 

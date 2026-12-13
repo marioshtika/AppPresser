@@ -11,15 +11,15 @@ class AppPresser_API_Response_Viewer {
 		foreach ( $array as $key => $value ) {
 			echo '<tr>';
 			if ( ! $isIndexed ) {
-				echo '<th style="text-align:right">' . $key . '</th>';
+				echo '<th style="text-align:right">' . esc_html( $key ) . '</th>';
 			}
 			echo '<td>';
 			if ( gettype( $value ) == 'string' ) {
-				echo $value;
+				echo esc_html( $value );
 			} elseif ( gettype( $value ) == 'array' ) {
 				$this->array_to_table( $value );
 			} else {
-				print_r( $value );
+				echo esc_html( print_r( $value, true ) );
 			}
 			echo '</td></tr>';
 		}

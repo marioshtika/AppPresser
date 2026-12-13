@@ -211,8 +211,18 @@ class AppPresser_Notifications_CPT extends AppPresser_API_Response_Viewer {
 		}
 	}
 
+	private function ajax_capability_check() {
+		$type = get_post_type_object( $this->post_type );
+		$cap  = ( $type && isset( $type->cap->publish_posts ) ) ? $type->cap->publish_posts : 'publish_posts';
+		$cap  = apply_filters( 'appp_push_ajax_capability', $cap );
+		if ( ! current_user_can( $cap ) ) {
+			wp_send_json_error( array( 'message' => __( 'You are not allowed to do this.', 'apppresser' ) ), 403 );
+		}
+	}
+
 	public function ajax_search_users() {
 		check_ajax_referer( 'apppush_nonce', 'nonce' );
+		$this->ajax_capability_check();
 		$term = sanitize_text_field( $_GET['term'] );
 		$users = new WP_User_Query( array(
 			'search'         => '*' . $term . '*',
@@ -232,6 +242,7 @@ class AppPresser_Notifications_CPT extends AppPresser_API_Response_Viewer {
 
 	public function ajax_search_pages() {
 		check_ajax_referer( 'apppush_nonce', 'nonce' );
+		$this->ajax_capability_check();
 		$term = sanitize_text_field( $_GET['term'] );
 		$query = new WP_Query( array(
 			's'              => $term,
@@ -252,6 +263,7 @@ class AppPresser_Notifications_CPT extends AppPresser_API_Response_Viewer {
 
 	public function ajax_get_recipient_count() {
 		check_ajax_referer( 'apppush_nonce', 'nonce' );
+		$this->ajax_capability_check();
 		$type = sanitize_text_field( $_POST['type'] );
 		$data = isset( $_POST['data'] ) ? $_POST['data'] : array();
 		
@@ -332,6 +344,7 @@ class AppPresser_Notifications_CPT extends AppPresser_API_Response_Viewer {
 	 */
 	public function ajax_get_app_pages() {
 		check_ajax_referer( 'apppush_nonce', 'nonce' );
+		$this->ajax_capability_check();
 
 		$site_slug = appp_get_setting( 'ap3_site_slug' );
 		$app_id    = appp_get_setting( 'ap3_app_id' );
@@ -821,6 +834,9 @@ class AppPresser_Notifications_CPT extends AppPresser_API_Response_Viewer {
 	function save_post_meta( $post_id, $post ) {
 		/* Verify the nonce before proceeding. */
 		if ( ! isset( $_POST['apppush_nonce'] ) || ! wp_verify_nonce( $_POST['apppush_nonce'], 'push_text_description' ) ) {
+			return $post_id;
+		}
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
 			return $post_id;
 		}
 

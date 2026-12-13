@@ -1,4 +1,10 @@
 jQuery(document).ready(function($) {
+
+    function apppEsc(v) {
+        return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
     
     // --- Phone Preview Logic ---
     var $wpTitle = $('#title');
@@ -180,9 +186,9 @@ jQuery(document).ready(function($) {
                                 options += '</optgroup>';
                             }
                             currentMenu = page.menu_type;
-                            options += '<optgroup label="' + (menuLabels[currentMenu] || currentMenu) + '">';
+                            options += '<optgroup label="' + apppEsc(menuLabels[currentMenu] || currentMenu) + '">';
                         }
-                        options += '<option value="' + page.slug + '">' + page.title + '</option>';
+                        options += '<option value="' + apppEsc(page.slug) + '">' + apppEsc(page.title) + '</option>';
                     });
 
                     if (currentMenu !== '') {
@@ -276,7 +282,7 @@ jQuery(document).ready(function($) {
         select: function(event, ui) {
             $pageIdInput.val(ui.item.id);
             $pageIdInput.data('url', ui.item.url); // Store URL
-            $selectedPage.html('Selected: <a href="' + ui.item.url + '" target="_blank">' + ui.item.text + '</a>');
+            $selectedPage.html('Selected: <a href="' + apppEsc(/^https?:\/\//i.test(ui.item.url) ? ui.item.url : '#') + '" target="_blank" rel="noopener">' + apppEsc(ui.item.text) + '</a>');
             $pageSearch.val('');
             
             if ($actionRadios.filter(':checked').val() === 'page') {
@@ -410,7 +416,7 @@ jQuery(document).ready(function($) {
         
         selectedUsers.forEach(function(user) {
             ids.push(user.id);
-            var $tag = $('<span class="apppush-user-tag">' + user.text + ' <span class="remove-user" data-id="' + user.id + '">&times;</span></span>');
+            var $tag = $('<span class="apppush-user-tag">' + apppEsc(user.text) + ' <span class="remove-user" data-id="' + apppEsc(user.id) + '">&times;</span></span>');
             $selectedUsersContainer.append($tag);
         });
 
