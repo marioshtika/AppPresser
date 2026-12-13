@@ -162,7 +162,7 @@ class AppCommunity_Members_Endpoint_V1 extends WP_REST_Users_Controller {
 		if ( 'edit' === $request['context'] ) {
 			$viewer = $this->appp_viewer_id( $request );
 			if ( ! ( $viewer && ( $viewer === (int) $member->ID || user_can( $viewer, 'list_users' ) ) ) ) {
-				$request['context'] = 'view';
+				return new WP_Error( 'bp_rest_authorization_required', __( 'Sorry, you are not allowed to view members.', 'appcommunity' ), array( 'status' => rest_authorization_required_code() ) );
 			}
 		}
 
