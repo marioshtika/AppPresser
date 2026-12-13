@@ -147,8 +147,6 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 						if ( $is_member || user_can( $user_id, 'activate_plugins' ) ) {
 							$args['show_hidden'] = true;
 						}
-					} elseif ( $is_member ) {
-						$args['show_hidden'] = true;
 					}
 				} else {
 					return new WP_Error(
@@ -1485,6 +1483,9 @@ class AppCommunity_Activity_Endpoint_V1 extends WP_REST_Controller {
 		}
 		list( $viewer, $verified ) = self::community_viewer( $request );
 		if ( ! $viewer ) {
+			return false;
+		}
+		if ( ! $verified ) {
 			return false;
 		}
 		if ( $verified && user_can( $viewer, 'bp_moderate' ) ) {
