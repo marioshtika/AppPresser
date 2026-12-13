@@ -95,7 +95,7 @@ class AppPresser_User {
 		$meta = get_user_meta( $user_id, 'app_cookie_auth', true );
 		if ( is_string( $meta ) && '' !== $meta && hash_equals( $meta, $value ) ) {
 			delete_user_meta( $user_id, 'app_cookie_auth' );
-			return $user_id;
+			return 0;
 		}
 		return 0;
 	}
