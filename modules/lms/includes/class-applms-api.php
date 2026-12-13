@@ -245,10 +245,32 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 			return true;
 		}
 
+		public static function own_user_id( $requested ) {
+			return self::resolve_request_user( $requested );
+		}
+
+		public static function user_id_for_read( $requested ) {
+			$requested = (int) $requested;
+			if ( ! $requested ) {
+				return 0;
+			}
+			if ( is_user_logged_in() ) {
+				if ( ! self::can_act_for_user( $requested ) ) {
+					return get_current_user_id();
+				}
+				return $requested;
+			}
+			return $requested;
+		}
+
 		function get_user_progress( $request ) {
 			$user_id = $request['id'];
 			if ( empty( $user_id ) ) {
 				return new WP_Error( 'rest_user_invalid_id', esc_html__( 'Invalid user ID.', 'applms' ), array( 'status' => 404 ) );
+			}
+			$user_id = self::own_user_id( $user_id );
+			if ( is_wp_error( $user_id ) ) {
+				return $user_id;
 			}
 
 			return get_user_meta( $user_id, '_sfwd-course_progress', true );
@@ -306,6 +328,13 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 			$course_id = $data['course_id'];
 			$lesson_id = $data['lesson_id'];
 
+			if ( is_user_logged_in() ) {
+				$user_id = self::own_user_id( $user_id );
+				if ( is_wp_error( $user_id ) ) {
+					return $user_id;
+				}
+			}
+
 			$res = learndash_process_mark_complete( $user_id, $post_id, false, $course_id );
 
 			if ( $res === false ) {
@@ -334,7 +363,13 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 			}
 
 			$course_id = $data['id'];
-			$user_id   = $data['user_id'];
+			$user_id   = self::own_user_id( $data['user_id'] );
+			if ( is_wp_error( $user_id ) ) {
+				return $user_id;
+			}
+			if ( ! self::can_self_enroll( $course_id, $user_id ) ) {
+				return false;
+			}
 
 			// add user to course
 			return ld_update_course_access( $user_id, $course_id, false );
@@ -349,7 +384,10 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 				);
 			}
 
-			$user_id        = intval( $data['user_id'] );
+			$user_id        = self::own_user_id( intval( $data['user_id'] ) );
+			if ( is_wp_error( $user_id ) ) {
+				return $user_id;
+			}
 			$quiz_id        = intval( $data['quiz_id'] );
 			$answers        = $data['answers'];
 			$started_time   = $data['started_time'];
@@ -788,9 +826,12 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 
 		public function get_course( $request ) {
 			$course_id = $request['id'];
-			$user_id   = ( isset( $request['user_id'] ) ? $request['user_id'] : 0 );
+			$user_id   = self::user_id_for_read( isset( $request['user_id'] ) ? $request['user_id'] : 0 );
 
 			$post                   = get_post( $course_id );
+			if ( ! $post || 'sfwd-courses' !== $post->post_type || ( 'publish' !== $post->post_status && ! current_user_can( 'read_post', $post->ID ) ) ) {
+				return new WP_Error( 'rest_post_invalid_id', __( 'Invalid course ID.', 'applms' ), array( 'status' => 404 ) );
+			}
 			$meta                   = get_post_meta( $course_id, '_sfwd-courses', 1 );
 			$course['ID']           = $post->ID;
 			$course['post_title']   = $post->post_title;
@@ -863,6 +904,14 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 				return false;
 			}
 
+			$user_id = self::own_user_id( $user_id );
+			if ( is_wp_error( $user_id ) ) {
+				return $user_id;
+			}
+			if ( ! self::can_self_enroll( $course_id, $user_id ) ) {
+				return false;
+			}
+
 			ld_update_course_access( $user_id, $course_id );
 
 			// make sure it worked
@@ -902,9 +951,20 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 			return $progress;
 		}
 
+		public static function can_self_enroll( $course_id, $user_id ) {
+			$course_id = absint( $course_id );
+			if ( ! $course_id || 'sfwd-courses' !== get_post_type( $course_id ) ) {
+				return false;
+			}
+			return (bool) apply_filters( 'applms_can_self_enroll', true, $course_id, $user_id );
+		}
+
 		public function get_quiz_certificate( $request ) {
 			$quiz_id = $request['id'];
-			$user_id = ( isset( $request['user_id'] ) ? $request['user_id'] : 0 );
+			$user_id = self::own_user_id( isset( $request['user_id'] ) ? $request['user_id'] : 0 );
+			if ( is_wp_error( $user_id ) ) {
+				return $user_id;
+			}
 			return learndash_certificate_details( $quiz_id, $user_id );
 		}
 
@@ -1054,6 +1114,29 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 			}
 
 			return $bypass;
+		}
+
+		private static function can_act_for_user( $user_id ) {
+			$user_id = (int) $user_id;
+			if ( $user_id <= 0 ) {
+				return false;
+			}
+			if ( get_current_user_id() === $user_id ) {
+				return true;
+			}
+			return current_user_can( 'edit_user', $user_id );
+		}
+
+		private static function resolve_request_user( $requested_user_id, $check = 'user_id_mismatch' ) {
+			$current   = get_current_user_id();
+			$requested = (int) $requested_user_id;
+			if ( $requested <= 0 ) {
+				return $current;
+			}
+			if ( self::can_act_for_user( $requested ) ) {
+				return $requested;
+			}
+			return new WP_Error( 'appp_forbidden_user', __( 'You can only do this for your own account.', 'apppresser' ), array( 'status' => 403 ) );
 		}
 	}
 
