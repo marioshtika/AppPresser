@@ -100,7 +100,7 @@ class AppPresser_Log_Admin extends AppPresser {
 		}
 
 		if ( ! is_user_logged_in() ) {
-			$log['title'] = '[unauthenticated client] ' . $log['title'];
+			wp_die();
 		}
 
 		do_action( 'appp_debug_log', $log['title'], $log['var'], $log['file'], $log['function'], $log['line'] );
