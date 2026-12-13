@@ -956,7 +956,14 @@ if ( ! class_exists( 'AppLMS_API' ) ) {
 			if ( ! $course_id || 'sfwd-courses' !== get_post_type( $course_id ) ) {
 				return false;
 			}
-			return (bool) apply_filters( 'applms_can_self_enroll', true, $course_id, $user_id );
+			$allowed = true;
+			if ( function_exists( 'learndash_get_setting' ) && ! current_user_can( 'edit_users' ) ) {
+				$price_type = learndash_get_setting( $course_id, 'course_price_type' );
+				if ( $price_type && ! in_array( $price_type, array( 'open', 'free' ), true ) ) {
+					$allowed = false;
+				}
+			}
+			return (bool) apply_filters( 'applms_can_self_enroll', $allowed, $course_id, $user_id );
 		}
 
 		public function get_quiz_certificate( $request ) {
