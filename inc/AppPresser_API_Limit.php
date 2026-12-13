@@ -27,6 +27,34 @@ class AppPresser_API_Limit {
 		set_transient( $user_ip . 'limited_data', $rate_limit_data, 60 );
 	}
 
+	private static function request_param( $request, $key ) {
+		if ( is_object( $request ) && method_exists( $request, 'get_param' ) ) {
+			return $request->get_param( $key );
+		}
+		if ( is_array( $request ) && array_key_exists( $key, $request ) ) {
+			return $request[ $key ];
+		}
+		if ( $request instanceof ArrayAccess && isset( $request[ $key ] ) ) {
+			return $request[ $key ];
+		}
+		return null;
+	}
+
+	private static function is_email_sending_route( $current_route, $request ) {
+		if ( 'appp/v1/verify-resend' === $current_route ) {
+			return true;
+		}
+		if ( 'appp/v1/reset-password' === $current_route ) {
+			$code     = self::request_param( $request, 'code' );
+			$password = self::request_param( $request, 'password' );
+			if ( AppPresser_WPAPI_Mods::is_password_reset_completion( $code, $password ) ) {
+				return false;
+			}
+			return true;
+		}
+		return false;
+	}
+
 	public static function appresser_api_limit( $result, $server, $request ) {
 		if ( null !== $result ) {
 			return $result;
@@ -45,6 +73,16 @@ class AppPresser_API_Limit {
 		);
 		$limited_routes         = apply_filters( 'appresser_limited_routes', $default_limited_routes );
 		if ( in_array( $current_route, $limited_routes, true ) ) {
+			if ( self::is_email_sending_route( $current_route, $request ) ) {
+				$email_limit = (int) apply_filters( 'appp_email_requests_per_minute', 5, $current_route, $request );
+				if ( $email_limit > 0 ) {
+					if ( (int) $requests_per_minute > 0 ) {
+						$requests_per_minute = min( (int) $requests_per_minute, $email_limit );
+					} else {
+						$requests_per_minute = $email_limit;
+					}
+				}
+			}
 			$user_ip = 'appp_rl_' . md5( $user_ip . '|' . $current_route ) . '_';
 			$rate_limit_data = self::get_rate_limited_data( $user_ip );
 			$current_minute  = floor( time() / 60 );
