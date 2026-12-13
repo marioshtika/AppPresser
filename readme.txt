@@ -4,8 +4,8 @@ Donate link: http://apppresser.com/
 Tags: application, iphone app, android app, mobile app, wordpress mobile
 Requires at least: 6.5
 Requires PHP: 7.4
-Tested up to: 6.9
-Stable tag: 5.2.0
+Tested up to: 7.1
+Stable tag: 5.2.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,6 +72,15 @@ Documentation: https://docs.apppresser.com/
 
 
 == Changelog ==
+
+= 5.2.1 =
+* Security: fixes several access-control and authentication issues found in a full review of the plugin and all modules. Updating is strongly recommended.
+* Security: the one-time login value used for in-app web pages (cookie_auth) is now a random, single-use token. Values issued by 5.2.0 keep working for 7 days after the update.
+* Security: password reset and email verification codes are stored hashed. Reset codes expire after 24 hours. Codes sent before the update keep working for 24 hours.
+* Security: stricter permission checks in the Camera, LMS (LearnDash), Community (BuddyPress/BuddyBoss), Push and Commerce modules. Requests for the signed-in user's own account work as before.
+* Security: comment replies and product reviews returned by the API no longer include email addresses or unapproved replies for visitors. Moderators see them as before.
+* New: optional In-App Purchase webhook password (In-App Purchases settings). When set, webhook calls must send the same password. Leave it empty to keep the current behaviour.
+* Fix: PHP warnings in the Camera upload and In-App Purchase webhook handlers.
 
 = 5.2.0 =
 * Add Vimeo support in App Customization, with per post type settings that match YouTube.
@@ -541,6 +550,9 @@ Documentation: https://docs.apppresser.com/
 
 
 == Upgrade Notice ==
+
+= 5.2.1 =
+Security release. Recommended for all sites. No settings or app changes are required.
 
 = 1.1.3 =
 * Roll back script optimization to fix push notifications and other bugs

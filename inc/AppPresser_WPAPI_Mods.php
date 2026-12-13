@@ -567,7 +567,7 @@ class AppPresser_WPAPI_Mods {
 
 		// Generate verification code.
 		$verification_code = wp_generate_password( 20, false );
-		update_user_meta( $user->ID, 'app_verification_code', $verification_code );
+		update_user_meta( $user->ID, 'app_verification_code', AppPresser_Security::hash_code( $verification_code ) );
 
 		// Now send verification code.
 		$subject = __( 'Your Verification Code', 'apppresser' );
@@ -602,12 +602,7 @@ class AppPresser_WPAPI_Mods {
 			);
 		}
 
-		$user = get_users(
-			array(
-				'meta_key'   => 'app_verification_code',
-				'meta_value' => $verification,
-			)
-		);
+		$user = self::find_user_by_code( 'app_verification_code', $verification, 'verification_code' );
 		if ( ! $user ) {
 			return new WP_Error(
 				'rest_invalid_verification',
@@ -805,7 +800,8 @@ class AppPresser_WPAPI_Mods {
 		if ( $user ) {
 			// Create a unique code to use one time.
 			$hash = wp_generate_password( 20, false );
-			update_user_meta( $user->ID, 'app_hash', $hash );
+			update_user_meta( $user->ID, 'app_hash', AppPresser_Security::hash_code( $hash ) );
+			update_user_meta( $user->ID, 'app_hash_expires', time() + (int) apply_filters( 'appp_reset_code_ttl', DAY_IN_SECONDS ) );
 
 			$subject = __( 'App Password Reset', 'apppresser' );
 			$subject = apply_filters( 'appp_pw_reset_email_subject', $subject );
@@ -830,6 +826,30 @@ class AppPresser_WPAPI_Mods {
 		return $return;
 	}
 
+	public static function find_user_by_code( $meta_key, $code, $legacy_name ) {
+		$code = (string) $code;
+		if ( '' === $code ) {
+			return array();
+		}
+		$users = get_users(
+			array(
+				'meta_key'   => $meta_key,
+				'meta_value' => AppPresser_Security::hash_code( $code ),
+				'number'     => 1,
+			)
+		);
+		if ( ! $users && ! AppPresser_Security::is_hashed_code( $code ) && AppPresser_Security::legacy_window_open( $legacy_name, AppPresser_Security::LEGACY_CODE_WINDOW ) ) {
+			$users = get_users(
+				array(
+					'meta_key'   => $meta_key,
+					'meta_value' => $code,
+					'number'     => 1,
+				)
+			);
+		}
+		return $users;
+	}
+
 	/**
 	 * Validate the reset code, then reset the password
 	 *
@@ -837,12 +857,17 @@ class AppPresser_WPAPI_Mods {
 	 * @param string $password Password.
 	 */
 	public function validate_reset_password( $code, $password ) {
-		$user = get_users(
-			array(
-				'meta_key'   => 'app_hash',
-				'meta_value' => $code,
-			)
-		);
+		$user = self::find_user_by_code( 'app_hash', $code, 'reset_code' );
+
+		if ( $user ) {
+			$expires = (int) get_user_meta( $user[0]->ID, 'app_hash_expires', true );
+			if ( $expires && time() > $expires ) {
+				delete_user_meta( $user[0]->ID, 'app_hash' );
+				delete_user_meta( $user[0]->ID, 'app_hash_expires' );
+				$user = array();
+			}
+		}
+
 		if ( $user ) {
 			wp_update_user(
 				array(
@@ -852,6 +877,11 @@ class AppPresser_WPAPI_Mods {
 			);
 			// Delete our one time access code.
 			delete_user_meta( $user[0]->data->ID, 'app_hash' );
+			delete_user_meta( $user[0]->data->ID, 'app_hash_expires' );
+			if ( class_exists( 'WP_Session_Tokens' ) ) {
+				WP_Session_Tokens::get_instance( $user[0]->data->ID )->destroy_all();
+			}
+			delete_user_meta( $user[0]->data->ID, 'app_cookie_auth' );
 
 			$return = array(
 				'message'    => __( 'Password has been changed, please login.', 'apppresser' ),

@@ -95,6 +95,8 @@ class AppPresser_Logger {
 			}
 		}
 
+		self::protect_log_dir();
+
 		// Diagnostics must not interrupt login or purchase handling on a filesystem error.
 		$logfile = @fopen( self::$log_filepath, 'a' );
 		if ( false === $logfile ) {
@@ -107,6 +109,16 @@ class AppPresser_Logger {
 
 		fwrite( $logfile, $txt );
 		fclose( $logfile );
+	}
+
+	public static function protect_log_dir() {
+		if ( ! self::$log_dir_path || ! is_dir( self::$log_dir_path ) ) {
+			return;
+		}
+		$index = trailingslashit( self::$log_dir_path ) . 'index.php';
+		if ( ! file_exists( $index ) && is_writable( self::$log_dir_path ) ) {
+			@file_put_contents( $index, "<?php\n// Silence is golden.\n" ); // phpcs:ignore
+		}
 	}
 
 	public static function clear_log() {
@@ -201,7 +213,7 @@ class AppPresser_Logger {
 		if ( self::$log_filename == null ) {
 			$filename = get_option( 'appplog_filename', false );
 			if ( ! $filename ) {
-				$filename = uniqid( 'apppresser-' ) . '.log';
+				$filename = 'apppresser-' . wp_generate_password( 24, false, false ) . '.log';
 				update_option( 'appplog_filename', $filename );
 			}
 			self::$log_filename = $filename;
@@ -237,6 +249,7 @@ class AppPresser_Logger {
 				if ( is_writable( self::$uploads_dir_path ) ) {
 					// create the directory if it doesn't exist
 					wp_mkdir_p( self::$log_dir_path );
+					self::protect_log_dir();
 				} else {
 					// Can not create directory
 					echo ' <div class="error notice is-dismissible app-new-log-error">

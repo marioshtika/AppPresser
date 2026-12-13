@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 class AppPresser_API_Limit {
 
 	private static $limit = 30;
@@ -30,16 +31,21 @@ class AppPresser_API_Limit {
 		if ( null !== $result ) {
 			return $result;
 		}
-		$user_ip                = isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : '';
+		$user_ip                = class_exists( 'AppPresser_Security' ) ? AppPresser_Security::client_ip() : ( isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : '' );
 		$requests_per_minute    = apply_filters( 'limited_requests_per_minute', self::$limit );
 		$current_route          = self::get_user_route( $request );
 		$default_limited_routes = array(
 			'appp/v1/reset-password',
 			'appp/v1/login',
 			'appp/v1/verify-resend',
+			'appp/v1/register',
+			'appp/v1/verify',
+			'appp/v2/in-app-purchase-register',
+			'appp/v2/in-app-purchase-create-user',
 		);
 		$limited_routes         = apply_filters( 'appresser_limited_routes', $default_limited_routes );
-		if ( in_array( $current_route, $limited_routes ) ) {
+		if ( in_array( $current_route, $limited_routes, true ) ) {
+			$user_ip = 'appp_rl_' . md5( $user_ip . '|' . $current_route ) . '_';
 			$rate_limit_data = self::get_rate_limited_data( $user_ip );
 			$current_minute  = floor( time() / 60 );
 			if ( $rate_limit_data ) {

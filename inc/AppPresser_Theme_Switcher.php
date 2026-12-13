@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 /**
  * Theme Switcher
  *
@@ -142,21 +143,12 @@ class AppPresser_Theme_Switcher extends AppPresser {
 
 		if ( isset( $_GET['cookie_auth'] ) && ! is_user_logged_in() ) {
 
-			$get_cookie_auth = stripslashes( $_GET['cookie_auth'] );
+			$get_cookie_auth = is_string( $_GET['cookie_auth'] ) ? stripslashes( $_GET['cookie_auth'] ) : '';
 
-			$decrypted_id = $this->decrypt_value( $get_cookie_auth );
+			$user_id = AppPresser_User::consume_cookie_auth( $get_cookie_auth );
 
-			$user = get_user_by( 'id', $decrypted_id );
-
-			if ( ! $decrypted_id || is_wp_error( $user ) ) {
-				return;
-			}
-
-			$meta = get_user_meta( $decrypted_id, 'app_cookie_auth', 1 );
-
-			if ( $meta && $meta === $get_cookie_auth ) {
-				wp_set_auth_cookie( $decrypted_id, true );
-				delete_user_meta( $decrypted_id, 'app_cookie_auth' );
+			if ( $user_id ) {
+				wp_set_auth_cookie( $user_id, true );
 			}
 		} elseif ( isset( $_GET['wp_logout'] ) && is_user_logged_in() ) {
 
