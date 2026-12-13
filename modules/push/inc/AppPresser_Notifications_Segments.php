@@ -149,7 +149,7 @@ class AppPresser_Notifications_Segments {
 
 		if ( $saved_tax_setting ) {
 			foreach ( $saved_tax_setting as $key => $value ) {
-				array_push( $saved_tax, unserialize( $value ) );
+				array_push( $saved_tax, unserialize( $value, array( 'allowed_classes' => false ) ) );
 			}
 		}
 
@@ -320,6 +320,10 @@ class AppPresser_Notifications_Segments {
 	 * @return string|array string with error message or array with valid data
 	 */
 	public function ajax_handle_user_preferences() {
+
+		if ( ! is_user_logged_in() ) {
+			wp_die( wp_json_encode( array( 'status' => 'not logged in' ) ) );
+		}
 
 		$data = $this->verify_user_preferences();
 		if ( is_array( $data ) ) {

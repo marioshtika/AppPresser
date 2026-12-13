@@ -291,7 +291,7 @@ class AppPresser_Notifications_Log_CPT {
 
 		if ( $device_arns ) {
 
-			$device_arns = unserialize( $device_arns );
+			$device_arns = unserialize( $device_arns, array( 'allowed_classes' => false ) );
 
 			if ( is_array( $device_arns ) ) {
 

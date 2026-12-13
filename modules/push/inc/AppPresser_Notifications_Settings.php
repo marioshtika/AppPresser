@@ -124,7 +124,7 @@ class AppPresser_Notifications_Settings {
 
 		if ( $saved_tax_setting ) {
 			foreach ( $saved_tax_setting as $key => $value ) {
-				array_push( $saved_tax, unserialize( $value ) );
+				array_push( $saved_tax, unserialize( $value, array( 'allowed_classes' => false ) ) );
 			}
 		}
 

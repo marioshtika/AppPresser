@@ -19,13 +19,13 @@ defined( 'ABSPATH' ) || exit;
 
 ?>
 <li class="item item-toggle item-toggle-<?php echo $count; ?>">
-	<?php echo $term->name; ?>
+	<?php echo esc_html( $term->name ); ?>
 	<?php if ( $term->description ) : ?>
-		<p><?php echo $term->description; ?></p>
+		<p><?php echo wp_kses_post( $term->description ); ?></p>
 	<?php endif; ?>
 
 	<label class="toggle <?php echo apply_filters( 'apppush_toggle_class', 'toggle-apppush' ); ?>">
-		<input type="checkbox" data-count="<?php echo $count; ?>" <?php checked( $is_checked ); ?> data-post-type="<?php echo $post_type; ?>" data-taxonomy="<?php echo $term->taxonomy; ?>" data-term-id="<?php echo $term->term_id; ?>" name="<?php echo $term->name; ?>" value="1">
+		<input type="checkbox" data-count="<?php echo (int) $count; ?>" <?php checked( $is_checked ); ?> data-post-type="<?php echo esc_attr( $post_type ); ?>" data-taxonomy="<?php echo esc_attr( $term->taxonomy ); ?>" data-term-id="<?php echo (int) $term->term_id; ?>" name="<?php echo esc_attr( $term->name ); ?>" value="1">
 		<div class="track">
 		<div class="handle"></div>
 		</div>
