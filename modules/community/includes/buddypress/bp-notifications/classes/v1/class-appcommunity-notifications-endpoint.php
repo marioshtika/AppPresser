@@ -123,6 +123,15 @@ class AppCommunity_Notifications_Endpoint_V1 extends WP_REST_Controller {
 
 		}
 
+		$appp_owner = is_user_logged_in() && ( (int) $request['user_id'] === get_current_user_id() || current_user_can( 'bp_moderate' ) );
+		if ( ! $appp_owner ) {
+			$appp_jwt   = class_exists( 'AP_JWT' ) ? new AP_JWT() : null;
+			$appp_owner = $appp_jwt && true === $appp_jwt->validate_token( $request );
+		}
+		if ( ! $appp_owner ) {
+			return new WP_Error( 'rest_authorization_required', __( 'Sorry, you are not allowed to do that.', 'appcommunity' ), array( 'status' => rest_authorization_required_code() ) );
+		}
+
 		$retval = bp_notifications_mark_notifications_by_type( $request['user_id'], $request['component'], $request['action'] );
 
 		$response = rest_ensure_response( $retval );
