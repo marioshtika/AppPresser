@@ -207,7 +207,7 @@ class AppCommunity_Groups_Endpoint_V1 extends WP_REST_Controller {
 			$args['show_hidden'] = true;
 		} elseif ( $appp_viewer[1] && $appp_uid && $appp_viewer[0] === $appp_uid ) {
 			$args['show_hidden'] = ! empty( $args['show_hidden'] );
-		} elseif ( empty( $args['show_hidden'] ) || ! $appp_uid ) {
+		} else {
 			$args['show_hidden'] = false;
 		}
 
@@ -642,7 +642,7 @@ class AppCommunity_Groups_Endpoint_V1 extends WP_REST_Controller {
 		}
 
 		list( $viewer, $verified ) = self::community_viewer( $request );
-		if ( ! $viewer ) {
+		if ( ! $viewer || ! $verified ) {
 			return false;
 		}
 
